@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SHAW 3D Orbit — wm by berlin</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #181a20 0%, #090a0d 65%, #030304 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #f3f4f6;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Watermark wm by berlin */
+    .watermark {
+      position: fixed;
+      bottom: 20px;
+      right: 22px;
+      z-index: 10;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: lowercase;
+      color: rgba(255, 255, 255, 0.45);
+      background: rgba(15, 17, 22, 0.55);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      pointer-events: none;
+    }
+
+    /* Baris tombol export di pojok kiri bawah */
+    .controls {
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      z-index: 10;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(22, 25, 32, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: #f9fafb;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.35);
+      transform: translateY(-1px);
+    }
+
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: linear-gradient(135deg, #f3f4f6 0%, #9ca3af 100%);
+      color: #090a0d;
+      border-color: transparent;
+    }
+
+    button.primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, #ffffff 0%, #d1d5db 100%);
+    }
+
+    /* Status progress overlay */
+    #status-badge {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(15, 17, 22, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #e5e7eb;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38bdf8;
+      animation: pulse 1s infinite alternate;
+    }
+
+    @keyframes pulse {
+      from { opacity: 0.35; transform: scale(0.85); }
+      to { opacity: 1; transform: scale(1.15); }
+    }
+  </style>
+
+  <!-- Import Map Three.js -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+  <!-- Library GIF Encoder (gif.js) -->
+  <script src="https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div id="status-badge">
+    <span class="dot"></span>
+    <span id="status-text">Memproses...</span>
+  </div>
+
+  <div class="controls">
+    <button id="btn-gif" class="primary">Export GIF</button>
+    <button id="btn-video">Export Video 10 Detik</button>
+  </div>
+
+  <div class="watermark">wm by berlin</div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+    import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+
+    // --- 1. SETUP SCENE, KAMERA & RENDERER ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(
+      38,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+    camera.position.set(0, 0.35, 7.6);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      preserveDrawingBuffer: true
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    container.appendChild(renderer.domElement);
+
+    // Environment pantulan logam krom realistis
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    // Pencahayaan studio tambahan
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(5, 7, 6);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xa5f3fc, 1.4);
+    rimLight.position.set(-6, -3, -5);
+    scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 1.0);
+    fillLight.position.set(0, -5, 5);
+    scene.add(fillLight);
+
+    // OrbitControls (bisa diputar & di-zoom manual)
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = false;
+    controls.minDistance = 4.2;
+    controls.maxDistance = 13;
+
+    // --- 2. MATERIAL KROM & HITAM ---
+    const chromeMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf4f6f8,
+      metalness: 0.96,
+      roughness: 0.14
+    });
+
+    const brushedChromeMaterial = new THREE.MeshStandardMaterial({
+      color: 0xdce1e7,
+      metalness: 0.92,
+      roughness: 0.22
+    });
+
+    const darkBaseMaterial = new THREE.MeshStandardMaterial({
+      color: 0x0b0c0e,
+      metalness: 0.35,
+      roughness: 0.42
+    });
+
+    // --- 3. MEMBUAT EMBLEM 3D "SHAW" (DEPAN & BELAKANG) ---
+    const emblemGroup = new THREE.Group();
+    scene.add(emblemGroup);
+
+    const ovalWidth = 1.68;
+    const ovalHeight = 1.12;
+    const baseDepth = 0.34;
+
+    // Fungsi pembentuk oval
+    function createOvalShape(rx, ry) {
+      const shape = new THREE.Shape();
+      const segments = 96;
+      for (let i = 0; i <= segments; i++) {
+        const theta = (i / segments) * Math.PI * 2;
+        const x = Math.cos(theta) * rx;
+        const y = Math.sin(theta) * ry;
+        if (i === 0) shape.moveTo(x, y);
+        else shape.lineTo(x, y);
+      }
+      return shape;
+    }
+
+    // Dasar oval hitam
+    const innerOvalShape = createOvalShape(ovalWidth - 0.07, ovalHeight - 0.07);
+    const innerOvalGeo = new THREE.ExtrudeGeometry(innerOvalShape, {
+      depth: baseDepth,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.02,
+      bevelSegments: 3
+    });
+    innerOvalGeo.center();
+    const innerOvalMesh = new THREE.Mesh(innerOvalGeo, darkBaseMaterial);
+    emblemGroup.add(innerOvalMesh);
+
+    // Bingkai luar oval silver krom
+    const outerFrameShape = createOvalShape(ovalWidth, ovalHeight);
+    const holePath = createOvalShape(ovalWidth - 0.09, ovalHeight - 0.09);
+    outerFrameShape.holes.push(holePath);
+
+    const outerFrameGeo = new THREE.ExtrudeGeometry(outerFrameShape, {
+      depth: baseDepth + 0.06,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.02,
+      bevelSegments: 4
+    });
+    outerFrameGeo.center();
+    const outerFrameMesh = new THREE.Mesh(outerFrameGeo, chromeMaterial);
+    emblemGroup.add(outerFrameMesh);
+
+    // Huruf 3D "SHAW" melengkung mengikuti bentuk oval (sisi depan & sisi belakang)
+    const fontLoader = new FontLoader();
+    fontLoader.load(
+      'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/fonts/helvetiker_bold.typeface.json',
+      (font) => {
+        function buildShawText(zOffset, isBack = false) {
+          const textGeo = new TextGeometry('SHAW', {
+            font,
+            size: 0.88,
+            height: 0.13,
+            curveSegments: 12,
+            bevelEnabled: true,
+            bevelThickness: 0.022,
+            bevelSize: 0.015,
+            bevelSegments: 4
+          });
+
+          textGeo.computeBoundingBox();
+          const bbox = textGeo.boundingBox;
+          const width = bbox.max.x - bbox.min.x;
+          const height = bbox.max.y - bbox.min.y;
+          const centerX = (bbox.max.x + bbox.min.x) / 2;
+          const centerY = (bbox.max.y + bbox.min.y) / 2;
+
+          // Modifikasi vertex agar tinggi huruf mengikuti kurva oval SHAW
+          const pos = textGeo.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            let x = pos.getX(i) - centerX;
+            let y = pos.getY(i) - centerY;
+            let z = pos.getZ(i);
+
+            // Kompres lebar & tarik vertikal secara elips
+            const normX = x / (width * 0.52);
+            const archScale = Math.sqrt(Math.max(0.28, 1 - 0.58 * normX * normX));
+
+            x *= 0.96;
+            y *= 1.82 * archScale;
+
+            pos.setXYZ(i, x, y, z);
+          }
+          textGeo.computeVertexNormals();
+
+          const mesh = new THREE.Mesh(textGeo, brushedChromeMaterial);
+          if (isBack) {
+            mesh.rotation.y = Math.PI;
+            mesh.position.z = -zOffset;
+          } else {
+            mesh.position.z = zOffset;
+          }
+          return mesh;
+        }
+
+        const frontText = buildShawText(baseDepth * 0.5, false);
+        const backText = buildShawText(baseDepth * 0.5, true);
+        emblemGroup.add(frontText, backText);
+      }
+    );
+
+    // Sedikit miring awal agar dimensi 3D langsung terlihat
+    emblemGroup.rotation.set(0.06, -0.26, 0.04);
+
+    // --- 4. CINCIN ORBIT Y2K STATIS & 3 BINTANG KROM BERPUTAR ---
+    const orbitSystem = new THREE.Group();
+    // Sudut miring diagonal ala Y2K seperti referensi
+    orbitSystem.rotation.set(0.42, -0.18, 0.34);
+    scene.add(orbitSystem);
+
+    // Radius kompak di luar emblem SHAW agar tidak tembus dan tidak terlalu lebar ke samping
+    const ringRadiusX = 2.16;
+    const ringRadiusZ = 1.42;
+
+    // Fungsi membuat jalur cincin elips tipis
+    function createEllipseRing(rx, rz, tubeRadius, yOffset = 0) {
+      const points = [];
+      const segments = 128;
+      for (let i = 0; i <= segments; i++) {
+        const angle = (i / segments) * Math.PI * 2;
+        points.push(
+          new THREE.Vector3(Math.cos(angle) * rx, yOffset, Math.sin(angle) * rz)
+        );
+      }
+      const curve = new THREE.CatmullRomCurve3(points, true);
+      const tubeGeo = new THREE.TubeGeometry(curve, 140, tubeRadius, 12, true);
+      return new THREE.Mesh(tubeGeo, chromeMaterial);
+    }
+
+    // Cincin orbit ganda yang diam (tidak ikut berputar)
+    const ringMain = createEllipseRing(ringRadiusX, ringRadiusZ, 0.017, 0.02);
+    const ringSecondary = createEllipseRing(ringRadiusX * 0.965, ringRadiusZ * 0.965, 0.011, -0.035);
+    orbitSystem.add(ringMain, ringSecondary);
+
+    // Fungsi pembuat bintang 4-sudut runcing Y2K menggembung
+    function createY2KStar(outerR, innerR, depth) {
+      const shape = new THREE.Shape();
+      const spikes = 4;
+      const step = Math.PI / spikes;
+
+      for (let i = 0; i < spikes * 2; i++) {
+        const r = i % 2 === 0 ? outerR : innerR;
+        const angle = i * step - Math.PI / 2;
+        const x = Math.cos(angle) * r;
+        const y = Math.sin(angle) * r;
+        if (i === 0) shape.moveTo(x, y);
+        else shape.lineTo(x, y);
+      }
+      shape.closePath();
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth,
+        bevelEnabled: true,
+        bevelThickness: depth * 0.65,
+        bevelSize: outerR * 0.08,
+        bevelSegments: 5
+      });
+      geo.center();
+      return new THREE.Mesh(geo, chromeMaterial);
+    }
+
+    // 3 bintang dengan ukuran berbeda mengelilingi jalur cincin
+    const starConfigs = [
+      { outerR: 0.34, innerR: 0.095, depth: 0.06, angleOffset: 0.0, yOffset: 0.05, spinSpeed: 1.4 },
+      { outerR: 0.21, innerR: 0.06, depth: 0.045, angleOffset: -0.34, yOffset: 0.14, spinSpeed: -1.8 },
+      { outerR: 0.17, innerR: 0.048, depth: 0.04, angleOffset: 0.28, yOffset: -0.11, spinSpeed: 2.0 }
+    ];
+
+    const stars = starConfigs.map((cfg) => {
+      const mesh = createY2KStar(cfg.outerR, cfg.innerR, cfg.depth);
+      orbitSystem.add(mesh);
+      return { mesh, ...cfg };
+    });
+
+    // --- 5. ANIMASI LOOP ---
+    let orbitAngle = 0.55;
+    let lastTime = performance.now();
+
+    function updateStars(angle, elapsedSec) {
+      stars.forEach((star) => {
+        const a = angle + star.angleOffset;
+        star.mesh.position.set(
+          Math.cos(a) * ringRadiusX,
+          star.yOffset,
+          Math.sin(a) * ringRadiusZ
+        );
+        // Rotasi mandiri agar pantulan krom terus berkilau
+        star.mesh.rotation.set(
+          -0.25,
+          elapsedSec * star.spinSpeed,
+          0.18
+        );
+      });
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      // Hanya bintang yang bergerak melingkari cincin
+      orbitAngle += dt * 1.15;
+      updateStars(orbitAngle, now / 1000);
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(animate);
+
+    // --- 6. RESPONSIVE RESIZE ---
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- 7. HELPER CANVAS DENGAN WATERMARK UNTUK EXPORT ---
+    const exportCanvas = document.createElement('canvas');
+    const exportCtx = exportCanvas.getContext('2d');
+
+    function drawFrameWithWatermark(width, height) {
+      exportCanvas.width = width;
+      exportCanvas.height = height;
+
+      // Background gelap
+      const grad = exportCtx.createRadialGradient(
+        width * 0.5, height * 0.42, width * 0.05,
+        width * 0.5, height * 0.5, width * 0.75
+      );
+      grad.addColorStop(0, '#181a20');
+      grad.addColorStop(0.65, '#090a0d');
+      grad.addColorStop(1, '#030304');
+      exportCtx.fillStyle = grad;
+      exportCtx.fillRect(0, 0, width, height);
+
+      // Gambar render WebGL
+      exportCtx.drawImage(renderer.domElement, 0, 0, width, height);
+
+      // Render watermark "wm by berlin" di hasil export
+      const fontSize = Math.max(13, Math.round(width * 0.016));
+      exportCtx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      exportCtx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      exportCtx.textAlign = 'right';
+      exportCtx.textBaseline = 'bottom';
+      exportCtx.fillText('wm by berlin', width - 22, height - 18);
+
+      return exportCanvas;
+    }
+
+    const statusBadge = document.getElementById('status-badge');
+    const statusText = document.getElementById('status-text');
+    const btnGif = document.getElementById('btn-gif');
+    const btnVideo = document.getElementById('btn-video');
+
+    function setBusy(busy, msg = '') {
+      btnGif.disabled = busy;
+      btnVideo.disabled = busy;
+      if (busy) {
+        statusText.textContent = msg;
+        statusBadge.style.display = 'inline-flex';
+      } else {
+        statusBadge.style.display = 'none';
+      }
+    }
+
+    // --- 8. FITUR EXPORT GIF (1 PUTARAN PENUH MULUS) ---
+    btnGif.addEventListener('click', async () => {
+      setBusy(true, 'Merender GIF...');
+      try {
+        // Ambil worker script sebagai Blob agar jalan tanpa kendala CORS
+        const workerRes = await fetch('https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js');
+        const workerBlob = await workerRes.blob();
+        const workerUrl = URL.createObjectURL(workerBlob);
+
+        const gifW = 540;
+        const gifH = 540;
+        const origW = renderer.domElement.width;
+        const origH = renderer.domElement.height;
+        const origAspect = camera.aspect;
+
+        camera.aspect = gifW / gifH;
+        camera.updateProjectionMatrix();
+        renderer.setSize(gifW, gifH, false);
+
+        const gif = new GIF({
+          workers: 2,
+          quality: 10,
+          width: gifW,
+          height: gifH,
+          workerScript: workerUrl
+        });
+
+        const totalFrames = 48;
+        const startAngle = orbitAngle;
+
+        for (let i = 0; i < totalFrames; i++) {
+          const progress = i / totalFrames;
+          const angle = startAngle + progress * Math.PI * 2;
+          updateStars(angle, progress * 5.4);
+          renderer.render(scene, camera);
+
+          const frameCanvas = drawFrameWithWatermark(gifW, gifH);
+          gif.addFrame(frameCanvas, { copy: true, delay: 45 });
+          statusText.textContent = `Menangkap frame GIF (${i + 1}/${totalFrames})...`;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+
+        // Kembalikan ukuran layar asli
+        camera.aspect = origAspect;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        statusText.textContent = 'Mengompresi file GIF...';
+        gif.on('finished', (blob) => {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'shaw-3d-orbit-wm-by-berlin.gif';
+          a.click();
+          URL.revokeObjectURL(url);
+          URL.revokeObjectURL(workerUrl);
+          setBusy(false);
+        });
+
+        gif.render();
+      } catch (err) {
+        console.error(err);
+        alert('Gagal membuat GIF. Pastikan koneksi internet aktif untuk memuat encoder.');
+        setBusy(false);
+      }
+    });
+
+    // --- 9. FITUR EXPORT VIDEO 10 DETIK ---
+    btnVideo.addEventListener('click', () => {
+      setBusy(true, 'Merekam Video 10 detik (10s)...');
+
+      const w = renderer.domElement.width;
+      const h = renderer.domElement.height;
+      drawFrameWithWatermark(w, h);
+
+      const stream = exportCanvas.captureStream(30);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 6_000_000
+      });
+
+      const chunks = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'shaw-3d-orbit-10s-wm-by-berlin.webm';
+        a.click();
+        URL.revokeObjectURL(url);
+        setBusy(false);
+      };
+
+      let recording = true;
+      function recordLoop() {
+        if (!recording) return;
+        drawFrameWithWatermark(w, h);
+        requestAnimationFrame(recordLoop);
+      }
+
+      recorder.start();
+      recordLoop();
+
+      let remaining = 10;
+      const timer = setInterval(() => {
+        remaining -= 1;
+        if (remaining > 0) {
+          statusText.textContent = `Merekam Video 10 detik (${remaining}s)...`;
+        } else {
+          clearInterval(timer);
+          recording = false;
+          recorder.stop();
+        }
+      }, 1000);
+    });
+  </script>
+</body>
+</html>

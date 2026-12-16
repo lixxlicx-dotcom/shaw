@@ -27,9 +27,9 @@
   button:disabled{opacity:.4;cursor:not-allowed}
   #progWrap{width:100%;height:4px;background:#27272a;overflow:hidden;display:none}
   #progBar{width:0%;height:100%;background:#fff}
-  #status{color:#a1a1aa;font-size:11.5px;text-align:center}
-  #drop{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;width:min(320px,90%);
-    padding:22px;border:1px dashed #52525b;background:rgba(9,9,11,.95);z-index:10}
+  #status{color:#a1a1aa;font-size:11.5px;text-align:center;word-break:break-word}
+  #drop{position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;width:min(330px,90%);
+    padding:20px;border:1px dashed #52525b;background:rgba(9,9,11,.95);z-index:10;line-height:1.5}
   .file{display:inline-block;margin-top:10px;padding:8px 14px;background:#fff;color:#000;font-weight:600;cursor:pointer}
 </style>
 <script type="importmap">
@@ -43,8 +43,8 @@
 <div id="stage"></div>
 
 <div id="drop">
-  <div>File <b>./shaw.glb</b> tidak terbaca.<br>Pilih atau seret file <b>shaw.glb</b>:</div>
-  <label class="file">Pilih shaw.glb<input type="file" accept=".glb" hidden></label>
+  <div id="dropMsg">File <b>./shaw.glb</b> gagal dimuat.<br>Pilih atau seret file <b>shaw.glb</b> dari perangkat:</div>
+  <label class="file">Pilih shaw.glb<input type="file" accept=".glb,.gltf" hidden></label>
 </div>
 
 <div id="panel">
@@ -58,7 +58,7 @@
     <button id="dlVid" class="primary" disabled>⬇ Download 10s MP4</button>
   </div>
   <div id="progWrap"><div id="progBar"></div></div>
-  <div id="status">Memuat shaw.glb…</div>
+  <div id="status">Menghubungkan ke shaw.glb…</div>
 </div>
 
 <script type="module">
@@ -70,6 +70,10 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const $ = id => document.getElementById(id);
+
+window.addEventListener('error', e => {
+  $('status').textContent = 'Error: ' + (e.message || 'Gagal menjalankan script');
+});
 
 const EXPORT_W = 1080, EXPORT_H = 1080, FPS = 60;
 const CFG = { loopSec: 6, showSec: 10, modelWidth: 10, fov: 27 };
@@ -123,7 +127,7 @@ const camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.1, 500);
 function makeChromeEnvironment() {
   const env = new THREE.Scene();
   env.add(new THREE.Mesh(
-    new THREE.SphereGeometry(10, 96, 64),
+    new THREE.SphereGeometry(10, 64, 48),
     new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false,
       vertexShader: 'varying vec3 vD; void main(){ vD=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
@@ -193,14 +197,20 @@ const uShaw = {
   uSweepAmp: { value: 0 }
 };
 
+function capTexture(tex) {
+  if (!tex) return null;
+  tex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return tex;
+}
+
 function shawMaterial(src) {
   const m = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     metalness: 0.96,
     roughness: 0.14,
-    map: src?.map || null,
-    normalMap: src?.normalMap || null,
-    roughnessMap: src?.roughnessMap || null
+    map: capTexture(src?.map),
+    normalMap: capTexture(src?.normalMap),
+    roughnessMap: capTexture(src?.roughnessMap)
   });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uShaw);
@@ -323,36 +333,43 @@ function buildGlints(meshes, box) {
   glintScene.clear();
   glints = [];
 
-  const N = 80, front = new Map(), pts = [], v = new THREE.Vector3();
+  const N = 70, front = new Map(), pts = [], v = new THREE.Vector3(), n = new THREE.Vector3();
   const size = box.getSize(new THREE.Vector3());
-  const cell = p => Math.floor((p.x - box.min.x) / size.x * N) + ',' + Math.floor((p.y - box.min.y) / size.y * N);
+  const sx = Math.max(size.x, 1e-4), sy = Math.max(size.y, 1e-4), sz = Math.max(size.z, 1e-4);
+  const cell = p => Math.floor((p.x - box.min.x) / sx * N) + ',' + Math.floor((p.y - box.min.y) / sy * N);
 
   meshes.forEach(mesh => {
-    const pos = mesh.geometry.attributes.position, nor = mesh.geometry.attributes.normal;
+    const pos = mesh.geometry?.attributes?.position;
+    if (!pos) return;
+    const nor = mesh.geometry.attributes.normal;
     const idx = mesh.geometry.index;
     const count = idx ? idx.count : pos.count;
-    const step = Math.max(1, Math.floor(count / 100000));
+    const step = Math.max(1, Math.floor(count / 35000));
     const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
     for (let k = 0; k < count; k += step) {
       const i = idx ? idx.getX(k) : k;
       v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
       const key = cell(v);
       front.set(key, Math.max(front.get(key) ?? -1e9, v.z));
-      const n = new THREE.Vector3().fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
-      if (n.z > 0.20) pts.push({ p: v.clone(), n });
+      if (nor) {
+        n.fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
+        if (n.z > 0.20) pts.push({ p: v.clone(), n: n.clone() });
+      } else {
+        pts.push({ p: v.clone(), n: new THREE.Vector3(0, 0, 1) });
+      }
     }
   });
 
-  const vis = pts.filter(a => a.p.z > front.get(cell(a.p)) - size.z * 0.05);
+  const vis = pts.filter(a => a.p.z > front.get(cell(a.p)) - sz * 0.05);
   let seed = 77;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let tries = 0; glints.length < 130 && tries < 20000 && vis.length; tries++) {
+  for (let tries = 0; glints.length < 110 && tries < 12000 && vis.length; tries++) {
     const a = vis[Math.floor(rnd() * vis.length)];
-    if (glints.some(g => g.p.distanceTo(a.p) < size.x * 0.024)) continue;
-    const hero = glints.length < 14;
+    if (glints.some(g => g.p.distanceTo(a.p) < sx * 0.025)) continue;
+    const hero = glints.length < 12;
     glints.push({
       p: a.p, n: a.n,
-      normX: ((a.p.x - box.min.x) / size.x) * 2 - 1,
+      normX: ((a.p.x - box.min.x) / sx) * 2 - 1,
       star: spriteMesh(starTex, true, glintScene),
       streak: hero ? spriteMesh(streakTex, true, glintScene) : null,
       size: hero ? 1.15 : 0.30 + Math.pow(rnd(), 1.5) * 0.65,
@@ -420,7 +437,7 @@ function updateGlints(st, w, h) {
    PIPELINE (MEMUDAR HALUS KE LAYAR HITAM DI AKHIR)
    ===================================================================== */
 const hdr = extra => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, ...extra });
-const rtScene = hdr({ samples: 4 });
+const rtScene = hdr({ samples: 2 });
 const rtBase  = hdr({ depthBuffer: false });
 const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.34, 0.14, 2.5);
 
@@ -450,7 +467,7 @@ const finishMat = new THREE.ShaderMaterial({
 });
 const finishQuad = new FullScreenQuad(finishMat);
 
-/* ===== MODEL LOADER (./shaw.glb) ===== */
+/* ===== MODEL LOADER (./shaw.glb DENGAN PROGRES & DETEKSI ERROR) ===== */
 const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
 const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 const holder = new THREE.Group();
@@ -458,55 +475,133 @@ mainScene.add(holder);
 let model = null;
 const bounds = new THREE.Box3(), boundsSize = new THREE.Vector3(1, 1, 1);
 
-function setupModel(root) {
-  holder.clear();
-  holder.scale.setScalar(1);
-  holder.position.set(0, 0, 0);
-  root.updateMatrixWorld(true);
-
-  const box = new THREE.Box3().setFromObject(root, true);
-  const size = box.getSize(new THREE.Vector3());
-  const centre = box.getCenter(new THREE.Vector3());
-  const meshes = [];
-  root.traverse(o => { if (o.isMesh) meshes.push(o); });
-
-  const styledMeshes = [];
-  for (const o of meshes) {
-    if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
-    const src = Array.isArray(o.material) ? o.material[0] : o.material;
-    if (src?.map) src.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const m = new THREE.Mesh(o.geometry, shawMaterial(src));
-    m.matrixAutoUpdate = false;
-    m.matrix.copy(o.matrixWorld);
-    holder.add(m);
-    styledMeshes.push(m);
-  }
-
-  const s = CFG.modelWidth / Math.max(size.x, size.y);
-  holder.scale.setScalar(s);
-  holder.position.copy(centre).multiplyScalar(-s);
-  holder.updateMatrixWorld(true);
-
-  bounds.copy(box).applyMatrix4(holder.matrixWorld);
-  bounds.getSize(boundsSize);
-  model = root;
-
-  buildGlints(styledMeshes, bounds);
-  $('drop').style.display = 'none';
-  $('dlGif').disabled = $('dlVid').disabled = false;
-  updateStatusIdle();
-  t0 = performance.now();
+function showError(msg) {
+  $('progWrap').style.display = 'none';
+  $('dropMsg').innerHTML = msg + '<br><br>Atau pilih file <b>shaw.glb</b> langsung dari HP/PC:';
+  $('drop').style.display = 'block';
+  $('status').textContent = msg;
 }
 
-const fail = why => { $('drop').style.display = 'block'; $('status').textContent = why; };
-loader.load('./shaw.glb', g => setupModel(g.scene), undefined,
-  () => fail('shaw.glb tidak terbaca. Pilih file secara manual.'));
+async function setupModel(root) {
+  $('status').textContent = 'Memproses mesh & material…';
+  await sleep(20);
+  try {
+    holder.clear();
+    holder.scale.setScalar(1);
+    holder.position.set(0, 0, 0);
+    root.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(root, true);
+    const size = box.getSize(new THREE.Vector3());
+    const centre = box.getCenter(new THREE.Vector3());
+    const meshes = [];
+    root.traverse(o => { if (o.isMesh && o.geometry) meshes.push(o); });
+
+    if (!meshes.length) {
+      showError('File shaw.glb kosong (tidak ada mesh 3D).');
+      return;
+    }
+
+    const styledMeshes = [];
+    for (const o of meshes) {
+      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+      const src = Array.isArray(o.material) ? o.material[0] : o.material;
+      const m = new THREE.Mesh(o.geometry, shawMaterial(src));
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(o.matrixWorld);
+      holder.add(m);
+      styledMeshes.push(m);
+    }
+
+    const maxDim = Math.max(size.x, size.y, 1e-4);
+    const s = CFG.modelWidth / maxDim;
+    holder.scale.setScalar(s);
+    holder.position.copy(centre).multiplyScalar(-s);
+    holder.updateMatrixWorld(true);
+
+    bounds.copy(box).applyMatrix4(holder.matrixWorld);
+    bounds.getSize(boundsSize);
+    model = root;
+
+    $('status').textContent = 'Menyiapkan efek kilau…';
+    await sleep(10);
+    buildGlints(styledMeshes, bounds);
+
+    $('drop').style.display = 'none';
+    $('progWrap').style.display = 'none';
+    $('dlGif').disabled = $('dlVid').disabled = false;
+    updateStatusIdle();
+    t0 = performance.now();
+  } catch (err) {
+    showError('Gagal memproses 3D: ' + (err?.message || err));
+  }
+}
+
+function parseBuffer(buf, label = 'shaw.glb') {
+  const head = new TextDecoder().decode(new Uint8Array(buf, 0, Math.min(40, buf.byteLength)));
+  if (head.startsWith('version https://git-lfs')) {
+    showError('shaw.glb di GitHub adalah pointer Git LFS (bukan file asli). Upload ulang tanpa LFS atau pilih file manual.');
+    return;
+  }
+  if (head.trimStart().startsWith('<!DOCTYPE') || head.trimStart().startsWith('<html')) {
+    showError('File shaw.glb tidak ditemukan di server (404).');
+    return;
+  }
+  $('status').textContent = `Parsing ${label} (${(buf.byteLength / 1048576).toFixed(1)} MB)…`;
+  loader.parse(buf, '', g => setupModel(g.scene), e => {
+    showError('Format GLB tidak terbaca: ' + (e?.message || e));
+  });
+}
+
+async function fetchModel(url) {
+  $('progWrap').style.display = 'block';
+  $('progBar').style.width = '5%';
+  $('status').textContent = 'Mengunduh shaw.glb…';
+  try {
+    const res = await fetch(url, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} (file belum terdeploy)`);
+    const total = Number(res.headers.get('content-length')) || 0;
+    if (!res.body) {
+      const buf = await res.arrayBuffer();
+      parseBuffer(buf);
+      return;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.byteLength;
+      const mb = (received / 1048576).toFixed(1);
+      if (total > 0) {
+        const pct = Math.min(99, Math.round((received / total) * 100));
+        $('progBar').style.width = pct + '%';
+        $('status').textContent = `Mengunduh shaw.glb… ${pct}% (${mb} MB)`;
+      } else {
+        $('progBar').style.width = '60%';
+        $('status').textContent = `Mengunduh shaw.glb… ${mb} MB`;
+      }
+    }
+    const merged = new Uint8Array(received);
+    let offset = 0;
+    for (const c of chunks) { merged.set(c, offset); offset += c.byteLength; }
+    $('progBar').style.width = '100%';
+    parseBuffer(merged.buffer);
+  } catch (err) {
+    showError('Gagal mengunduh shaw.glb: ' + (err?.message || err));
+  }
+}
+
+fetchModel('./shaw.glb?t=' + Date.now());
 
 function loadFile(file) {
   if (!file || exporting) return;
+  $('drop').style.display = 'none';
   $('status').textContent = 'Membaca ' + file.name + '…';
-  file.arrayBuffer().then(buf => loader.parse(buf, '', g => setupModel(g.scene),
-    e => fail('Gagal membaca file: ' + (e.message || e))));
+  file.arrayBuffer().then(buf => parseBuffer(buf, file.name))
+    .catch(e => showError('Gagal membaca file: ' + (e?.message || e)));
 }
 document.querySelectorAll('input[type=file]').forEach(i => i.onchange = () => { loadFile(i.files[0]); i.value = ''; });
 addEventListener('dragover', e => e.preventDefault());

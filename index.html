@@ -3,27 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>SHAW — 3D Showcase</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box;margin:0;padding:0;border-radius:0 !important}
   html,body{width:100%;height:100%;overflow:hidden;background:#000;font:13px/1.4 system-ui,-apple-system,sans-serif;color:#f4f4f5}
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
   canvas{display:block;border:1px solid #27272a}
-  #panel{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(360px,calc(100% - 28px));
-    padding:12px;background:rgba(10,10,12,.92);backdrop-filter:blur(12px);border:1px solid #3f3f46;
+  #panel{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(350px,calc(100% - 28px));
+    padding:12px;background:rgba(10,10,12,.90);backdrop-filter:blur(12px);border:1px solid #3f3f46;
     display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 36px rgba(0,0,0,.95);z-index:5}
   .row{display:flex;gap:8px}
-  button,.btn-file{flex:1;padding:9px 8px;border:1px solid #3f3f46;background:#18181b;color:#d4d4d8;
-    cursor:pointer;font:600 12px/1.2 system-ui,-apple-system,sans-serif;transition:all .15s;text-align:center;display:inline-flex;align-items:center;justify-content:center}
-  button:hover:not(:disabled),.btn-file:hover{background:#27272a;border-color:#71717a;color:#fff}
+  button{flex:1;padding:9px 10px;border:1px solid #3f3f46;background:#18181b;color:#d4d4d8;
+    cursor:pointer;font:600 12.5px/1.2 system-ui,-apple-system,sans-serif;transition:all .15s}
+  button:hover:not(:disabled){background:#27272a;border-color:#71717a;color:#fff}
   button.tab.on{background:#27272a;color:#fff;border-color:#a1a1aa;box-shadow:inset 0 0 0 1px #71717a}
   button.wmBtn.off{background:#fff;color:#000;border-color:#fff}
+  button.wmBtn.off:hover:not(:disabled){background:#e4e4e7;color:#000}
   button.primary{background:#fff;color:#000;border-color:#fff}
+  button.primary:hover:not(:disabled){background:#e4e4e7;color:#000}
   button:disabled{opacity:.4;cursor:not-allowed}
   #progWrap{width:100%;height:4px;background:#27272a;overflow:hidden;display:none}
   #progBar{width:0%;height:100%;background:#fff}
-  #status{color:#a1a1aa;font-size:11.5px;text-align:center;word-break:break-word}
+  #status{color:#a1a1aa;font-size:11.5px;text-align:center}
+  #drop{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;width:min(320px,90%);
+    padding:22px;border:1px dashed #52525b;background:rgba(9,9,11,.95);z-index:10}
+  .file{display:inline-block;margin-top:10px;padding:8px 14px;background:#fff;color:#000;font-weight:600;cursor:pointer}
 </style>
 <script type="importmap">
 {"imports":{
@@ -35,19 +42,23 @@
 <body>
 <div id="stage"></div>
 
+<div id="drop">
+  <div>File <b>./shaw.glb</b> tidak terbaca.<br>Pilih atau seret file <b>shaw.glb</b>:</div>
+  <label class="file">Pilih shaw.glb<input type="file" accept=".glb" hidden></label>
+</div>
+
 <div id="panel">
   <div class="row">
-    <button id="tabGif" class="tab">Loop (6s)</button>
-    <button id="tabVid" class="tab on">10 Detik</button>
+    <button id="tabGif" class="tab">Preview Loop (6s)</button>
+    <button id="tabVid" class="tab on">Preview 10 Detik</button>
     <button id="btnWm" class="wmBtn">Hapus WM</button>
-    <label class="btn-file">📂 .GLB<input type="file" accept=".glb,.gltf,model/gltf-binary" hidden></label>
   </div>
   <div class="row">
     <button id="dlGif" disabled>⬇ Download Loop MP4</button>
     <button id="dlVid" class="primary" disabled>⬇ Download 10s MP4</button>
   </div>
   <div id="progWrap"><div id="progBar"></div></div>
-  <div id="status">Inisialisasi 3D…</div>
+  <div id="status">Memuat shaw.glb…</div>
 </div>
 
 <script type="module">
@@ -58,13 +69,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 const $ = id => document.getElementById(id);
 
-// Tangkap error tak terduga agar langsung tampil di layar HP
-window.addEventListener('error', e => {
-  $('status').textContent = 'Error: ' + (e.message || 'Gagal memuat script');
-});
-
 const EXPORT_W = 1080, EXPORT_H = 1080, FPS = 60;
-const CFG = { loopSec: 6, showSec: 10, modelWidth: 8.5, fov: 28 };
+const CFG = { loopSec: 6, showSec: 10, modelWidth: 10, fov: 26 };
 
 const clamp01 = v => Math.min(1, Math.max(0, v));
 const ease = x => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); };
@@ -75,10 +81,10 @@ function choreography(s, amp, phase, time, fade, period) {
   const sweep = -Math.sin(tau) * amp;
   return {
     sweep, phase, time, fade, motion: amp, period,
-    yaw:   sweep * 24,
-    pitch: (-3.0 + Math.sin(tau * 2) * 3.5) * amp,
-    roll:  -sweep * 2.0,
-    zoom:  1.06 - 0.18 * amp
+    yaw:   sweep * 30,
+    pitch: (-4.0 + Math.sin(tau * 2) * 4.5 + Math.cos(tau) * 1.0) * amp,
+    roll:  -sweep * 3.0,
+    zoom:  1.08 - (0.38 + 0.03 * Math.cos(tau * 2)) * amp
   };
 }
 
@@ -102,59 +108,42 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setClearColor(0x000000, 1);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.25;
+renderer.toneMappingExposure = 1.2;
 $('stage').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.1, 500);
 
-/* ===== ENVIRONMENT STUDIO RINGAN (TANPA EXTERNAL SHADER BERAT) ===== */
-(function buildEnv() {
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x111318);
-  const addPanel = (w, h, color, x, y, z) => {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, h),
-      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
-    );
-    m.position.set(x, y, z);
-    m.lookAt(0, 0, 0);
-    envScene.add(m);
-  };
-  addPanel(14, 14, 0xffffff, 0, 10, 8);
-  addPanel(12, 12, 0xe0f2fe, -10, 2, 6);
-  addPanel(12, 12, 0xf8fafc, 10, -2, 6);
-  addPanel(14, 10, 0xcbd5e1, 0, 4, -10);
-
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-  pmrem.dispose();
-})();
-
-const keyLight  = new THREE.DirectionalLight(0xffffff, 2.4);
-const sideLight = new THREE.DirectionalLight(0xe0f2fe, 1.5);
+/* ===== PENCAHAYAAN DASAR ===== */
+const keyLight  = new THREE.DirectionalLight(0xffffff, 2.2);
+const sideLight = new THREE.DirectionalLight(0xe0f2fe, 1.4);
 const rimLight  = new THREE.DirectionalLight(0xdbeafe, 2.2);
 rimLight.position.set(0, 5, -7);
-scene.add(keyLight, sideLight, rimLight, new THREE.AmbientLight(0xffffff, 0.45));
+scene.add(keyLight, sideLight, rimLight, new THREE.AmbientLight(0xffffff, 0.6));
 
-/* ===== WATERMARK ===== */
+/* ===== TEKSTUR & WATERMARK ===== */
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const WM_FONT = '600 54px Cinzel, "Bodoni 72", Didot, "Bodoni MT", "Playfair Display", Georgia, serif';
 function drawWatermark(g) {
-  const text = 'WM BY BERLIN', gap = 11;
+  const text = 'EDIT BY BERLIN', gap = 11;
   g.clearRect(0, 0, 1024, 128);
-  g.font = '600 50px Georgia, "Times New Roman", serif';
-  g.textBaseline = 'middle';
-  g.textAlign = 'left';
-  g.fillStyle = '#ffffff';
+  g.font = WM_FONT; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#ffffff';
   const widths = [...text].map(ch => g.measureText(ch).width);
   let x = 512 - (widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1)) / 2;
   [...text].forEach((ch, i) => { g.fillText(ch, x, 64); x += widths[i] + gap; });
 }
-const wmCanvas = document.createElement('canvas');
-wmCanvas.width = 1024; wmCanvas.height = 128;
-drawWatermark(wmCanvas.getContext('2d'));
-const wmTex = new THREE.CanvasTexture(wmCanvas);
-wmTex.colorSpace = THREE.SRGBColorSpace;
+const wmTex = canvasTex(1024, 128, drawWatermark);
+document.fonts.load(WM_FONT).then(() => {
+  drawWatermark(wmTex.image.getContext('2d')); wmTex.needsUpdate = true;
+}).catch(() => {});
 
 const hudScene = new THREE.Scene();
 const hudCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
@@ -176,84 +165,66 @@ function setHideWm(next) {
 }
 $('btnWm').onclick = () => { if (!exporting) setHideWm(!hideWm); };
 
-/* ===== LOADER SHAW.GLB ===== */
+/* ===== MODEL ===== */
 const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
 const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
-const modelHolder = new THREE.Group();
-scene.add(modelHolder);
-
-let model = null, loadedName = 'shaw.glb';
+const holder = new THREE.Group();
+scene.add(holder);
+let model = null;
 const bounds = new THREE.Box3(), boundsSize = new THREE.Vector3(1, 1, 1);
 
-function setupModel(root, fileName = 'shaw.glb') {
-  modelHolder.clear();
-  modelHolder.scale.setScalar(1);
-  modelHolder.position.set(0, 0, 0);
+function setupModel(root) {
+  holder.clear();
+  holder.scale.setScalar(1);
+  holder.position.set(0, 0, 0);
   root.updateMatrixWorld(true);
 
   const box = new THREE.Box3().setFromObject(root, true);
-  const size = box.getSize(new THREE.Vector3());
-  const centre = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
 
   root.traverse(o => {
     if (o.isMesh) {
       if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       mats.forEach(m => {
-        if (m) {
-          m.envMapIntensity = 1.4;
-          if (m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-        }
+        if (m && m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
       });
     }
   });
 
-  modelHolder.add(root);
+  holder.add(root);
+  const s = CFG.modelWidth / Math.max(size.x, size.y);
+  holder.scale.setScalar(s);
+  holder.position.copy(centre).multiplyScalar(-s);
+  holder.updateMatrixWorld(true);
 
-  const maxDim = Math.max(size.x, size.y, size.z) || 1;
-  const s = CFG.modelWidth / maxDim;
-  modelHolder.scale.setScalar(s);
-  modelHolder.position.copy(centre).multiplyScalar(-s);
-  modelHolder.updateMatrixWorld(true);
-
-  bounds.copy(box).applyMatrix4(modelHolder.matrixWorld);
+  bounds.copy(box).applyMatrix4(holder.matrixWorld);
   bounds.getSize(boundsSize);
   model = root;
-  loadedName = fileName;
 
+  $('drop').style.display = 'none';
   $('dlGif').disabled = $('dlVid').disabled = false;
   updateStatusIdle();
   t0 = performance.now();
 }
 
-// Muat ./shaw.glb dengan cache-buster (?v=timestamp)
-$('status').textContent = 'Mengunduh ./shaw.glb…';
+const fail = why => { $('drop').style.display = 'block'; $('status').textContent = why; };
 loader.load(
-  './shaw.glb?v=' + Date.now(),
-  gltf => setupModel(gltf.scene, 'shaw.glb'),
+  './shaw.glb',
+  g => setupModel(g.scene),
   xhr => {
     if (xhr.total > 0) {
-      const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
-      $('status').textContent = `Mengunduh shaw.glb… ${pct}% (${(xhr.loaded / 1048576).toFixed(1)} MB)`;
-    } else if (xhr.loaded > 0) {
-      $('status').textContent = `Mengunduh shaw.glb… ${(xhr.loaded / 1048576).toFixed(1)} MB`;
+      $('status').textContent = `Memuat shaw.glb… ${Math.min(100, Math.round(xhr.loaded / xhr.total * 100))}%`;
     }
   },
-  err => {
-    $('status').textContent = 'Gagal load ./shaw.glb — klik tombol 📂 .GLB di atas untuk pilih manual';
-    console.error(err);
-  }
+  () => fail('shaw.glb tidak terbaca. Pilih file secara manual.')
 );
 
 function loadFile(file) {
   if (!file || exporting) return;
-  $('status').textContent = `Membaca ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`;
-  file.arrayBuffer().then(async buf => {
-    $('status').textContent = 'Memproses mesh 3D…';
-    await sleep(20);
-    loader.parse(buf, '', g => setupModel(g.scene, file.name),
-      e => { $('status').textContent = 'Error file: ' + (e.message || e); });
-  });
+  $('status').textContent = 'Membaca ' + file.name + '…';
+  file.arrayBuffer().then(buf => loader.parse(buf, '', g => setupModel(g.scene),
+    e => fail('Gagal membaca file: ' + (e.message || e))));
 }
 document.querySelectorAll('input[type=file]').forEach(i => i.onchange = () => { loadFile(i.files[0]); i.value = ''; });
 addEventListener('dragover', e => e.preventDefault());
@@ -276,7 +247,7 @@ addEventListener('resize', () => { if (!exporting) resize(); });
 function placeCamera(st) {
   const size = boundsSize;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const d = ((Math.max(size.x, size.y) / 2 / tan) * 1.25 + size.z / 2) * st.zoom;
+  const d = ((Math.max(size.x, size.y) / 2 / tan) * 1.18 + size.z / 2) * st.zoom;
   const yaw = THREE.MathUtils.degToRad(st.yaw);
   const pitch = THREE.MathUtils.degToRad(st.pitch);
   const roll = THREE.MathUtils.degToRad(st.roll);
@@ -290,7 +261,7 @@ function placeCamera(st) {
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
 
-  keyLight.position.set(st.sweep * 6.5, 4.0, 8.5);
+  keyLight.position.set(st.sweep * 6.5, 3.8, 8.5);
   sideLight.position.set(-st.sweep * 6, -2.5, 6);
 }
 
@@ -301,17 +272,10 @@ const fadeScene = new THREE.Scene();
 fadeScene.add(fadeQuad);
 
 function draw(st) {
-  if (!model) {
-    renderer.setRenderTarget(null);
-    renderer.clear();
-    return;
-  }
+  if (!model) { renderer.setRenderTarget(null); renderer.clear(); return; }
   placeCamera(st);
 
-  hudCam.right = W;
-  hudCam.top = H;
-  hudCam.updateProjectionMatrix();
-
+  hudCam.right = W; hudCam.top = H; hudCam.updateProjectionMatrix();
   const wmW = W * 0.55;
   wmMesh.visible = !hideWm;
   wmMesh.position.set(W * 0.5, H * 0.048, 0);
@@ -337,8 +301,8 @@ function updateStatusIdle() {
   if (!model) return;
   const wmTag = hideWm ? ' • WM dihapus' : '';
   $('status').textContent = (previewMode === 'loop'
-    ? `Preview Loop 1:1 (6 dtk, 1080×1080) • ${loadedName}`
-    : `Preview 10 Detik 1:1 (1080×1080) • ${loadedName}`) + wmTag;
+    ? 'Preview Loop 1:1 (6 dtk, MP4 1080×1080)'
+    : 'Preview 10 Detik 1:1 (MP4 1080×1080)') + wmTag;
 }
 function setPreviewMode(m) {
   previewMode = m;
@@ -485,6 +449,7 @@ async function exportVideo(kind) {
   const stateAt = kind === 'show' ? showState : loopState;
   let message;
   try {
+    await document.fonts.load(WM_FONT).catch(() => {});
     resize(EXPORT_W);
     const res = await encodeMP4(stateAt, seconds * FPS)
              || await encodeWebM(stateAt, seconds * FPS)

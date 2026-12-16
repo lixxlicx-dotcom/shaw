@@ -79,33 +79,33 @@ const ease = x => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /* =====================================================================
-   KOREOGRAFI KAMERA: TENGAH -> AYUN KIRI/KANAN -> TENGAH
+   KAMERA DIAM STATIS (TANPA ANIMASI KAMERA) — HANYA KILAU CAHAYA BERJALAN
    ===================================================================== */
-function choreography(s, amp, phase, time, fade, lightPower, period) {
-  const tau = s * Math.PI * 2;
-  const sweep = -Math.sin(tau) * amp;
+function staticCameraState(phase, time, fade, lightPower, period) {
   return {
-    sweep, phase, time, fade, lightPower, motion: amp, period,
-    emblemSweep: (phase - 0.34) / 0.34,
-    yaw:   sweep * 28,
-    pitch: (-5.0 + Math.sin(tau * 2) * 5.0 + Math.cos(tau) * 1.2) * amp,
-    roll:  -sweep * 3.5,
-    zoom:  1.06 - (0.32 + 0.03 * Math.cos(tau * 2)) * amp
+    phase,
+    time,
+    fade,
+    lightPower,
+    period,
+    emblemSweep: (phase - 0.30) / 0.40,
+    yaw:   -18,
+    pitch: 4,
+    roll:  0,
+    zoom:  1.06
   };
 }
 
 function loopState(t) {
   const p = (t % CFG.loopSec) / CFG.loopSec;
-  const amp = Math.pow(0.5 - 0.5 * Math.cos(p * Math.PI * 2), 0.65);
-  return choreography(p, amp, p, p * CFG.loopSec, 1, 0.95 + 0.05 * Math.sin(p * Math.PI * 2), CFG.loopSec);
+  return staticCameraState(p, p * CFG.loopSec, 1, 0.95 + 0.05 * Math.sin(p * Math.PI * 2), CFG.loopSec);
 }
 
 function showState(t) {
   const p = clamp01(t / CFG.showSec);
-  const s = p - 0.3 * Math.sin(p * Math.PI * 2) / (Math.PI * 2);
-  const amp = ease(p / 0.24) * ease((1 - p) / 0.24);
   const fade = ease(p / 0.08) * ease((1 - p) / 0.14);
-  return choreography(s, amp, p, t, fade, 0.60 + 0.40 * ease(p / 0.2) * ease((1 - p) / 0.2), CFG.showSec);
+  const lightPower = 0.65 + 0.35 * ease(p / 0.2) * ease((1 - p) / 0.2);
+  return staticCameraState(p, t, fade, lightPower, CFG.showSec);
 }
 
 /* ===== RENDERER ===== */
@@ -215,7 +215,6 @@ function shawMaterial(src) {
       {
         vec3 Vv = normalize(vViewPosition);
         float rim = pow(1.0 - abs(dot(normal, Vv)), 2.4);
-        /* brushed micro-grain & pantulan cahaya berjalan di permukaan SHAW & rantai */
         float brush = sin(vObj.x * 140.0 + vObj.y * 85.0) * 0.5 + 0.5;
         float k = vW.x * 0.9 - vW.y * 0.5 + normal.x * 1.6 + normal.y * 1.2;
         float wave = pow(0.5 + 0.5 * sin(k * 2.2 - uFlow), 18.0);
@@ -340,11 +339,11 @@ function buildGlints(meshes, box) {
       const key = cell(v);
       front.set(key, Math.max(front.get(key) ?? -1e9, v.z));
       const n = new THREE.Vector3().fromBufferAttribute(nor, i).applyMatrix3(nm).normalize();
-      if (n.z > 0.25) pts.push({ p: v.clone(), n });
+      if (n.z > 0.20) pts.push({ p: v.clone(), n });
     }
   });
 
-  const vis = pts.filter(a => a.p.z > front.get(cell(a.p)) - size.z * 0.04);
+  const vis = pts.filter(a => a.p.z > front.get(cell(a.p)) - size.z * 0.05);
   let seed = 77;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let tries = 0; glints.length < 130 && tries < 20000 && vis.length; tries++) {
@@ -387,14 +386,14 @@ function updateGlints(st, w, h) {
   wmMesh.scale.set(wmW, wmW * 128 / 1024, 1);
   wmMesh.material.opacity = hideWm ? 0 : st.fade;
 
+  const waveCenter = Math.sin(st.phase * Math.PI * 2);
   for (const g of glints) {
     tmp.copy(g.p).project(camera);
     toCam.copy(camera.position).sub(g.p).normalize();
-    const facing = clamp01((toCam.dot(g.n) - 0.12) * 2.2);
-    const dist = g.normX - st.sweep;
+    const facing = clamp01((toCam.dot(g.n) - 0.08) * 2.1);
+    const dist = g.normX - waveCenter;
     const i = blink(st, g)
-      * (0.80 + 0.65 * Math.exp(-dist * dist * 2.5))
-      * (0.75 + 0.35 * st.motion)
+      * (0.85 + 0.65 * Math.exp(-dist * dist * 2.5))
       * facing
       * st.lightPower
       * 1.65;
@@ -528,7 +527,7 @@ function resize(fixed) {
 }
 addEventListener('resize', () => { if (!exporting) resize(); });
 
-/* ===== KAMERA & CAHAYA ===== */
+/* ===== KAMERA STATIS & CAHAYA DINAMIS ===== */
 function placeCamera(st) {
   const size = boundsSize;
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -536,25 +535,25 @@ function placeCamera(st) {
   const yaw = THREE.MathUtils.degToRad(st.yaw);
   const pitch = THREE.MathUtils.degToRad(st.pitch);
   const roll = THREE.MathUtils.degToRad(st.roll);
-  const panX = st.sweep * size.x * 0.18;
 
-  camera.position.set(panX + Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d);
+  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d);
   camera.up.set(Math.sin(roll), Math.cos(roll), 0);
-  camera.lookAt(panX, 0, 0);
+  camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
 
   const p = st.lightPower;
+  const lightWave = Math.sin(st.phase * Math.PI * 2);
   mainScene.environmentIntensity = 1.15 * p;
   keyLight.intensity = 2.0 * p;
   sideLight.intensity = 1.45 * p;
   rimLight.intensity = 2.8 * p;
-  keyLight.position.set(st.sweep * 6.5, 4.0, 8.5);
-  sideLight.position.set(-st.sweep * 6, -2.5, 6);
+  keyLight.position.set(lightWave * 6.5, 4.0, 8.5);
+  sideLight.position.set(-lightWave * 6, -2.5, 6);
 
   const flow = st.phase * Math.PI * 2 * Math.round(st.period / 3);
   mainScene.environmentRotation.set(pitch * 0.9, yaw * 1.6 + Math.sin(flow) * 0.18, 0);
 
-  uShaw.uLight.value.set(Math.sin(yaw * 2.1), 0.25 + Math.sin(pitch), Math.cos(yaw * 2.1)).normalize();
+  uShaw.uLight.value.set(Math.sin(yaw * 2.1 + lightWave * 0.5), 0.25 + Math.sin(pitch), Math.cos(yaw * 2.1)).normalize();
   uShaw.uPower.value = p;
   uShaw.uFlow.value = flow;
   const on = t => t > 0 && t < 1 ? Math.sin(t * Math.PI) ** 0.5 : 0;
@@ -596,7 +595,7 @@ function updateStatusIdle() {
   const wmTag = hideWm ? ' • WM dihapus' : '';
   $('status').textContent = (previewMode === 'loop'
     ? 'SHAW • Preview Loop 1:1 (6s, MP4 1080×1080)'
-    : 'SHAW • Preview 10 Detik 1:1 (Fade Out)') + wmTag;
+    : 'SHAW • Preview 10 Detik 1:1 (Kamera Diam + Fade Out)') + wmTag;
 }
 function setPreviewMode(m) {
   previewMode = m;

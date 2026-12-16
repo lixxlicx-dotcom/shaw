@@ -3,34 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <title>SHAW — 3D Showcase</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
 <style>
   *{box-sizing:border-box;margin:0;padding:0;border-radius:0 !important}
   html,body{width:100%;height:100%;overflow:hidden;background:#000;font:13px/1.4 system-ui,-apple-system,sans-serif;color:#f4f4f5}
   #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
   canvas{display:block;border:1px solid #27272a}
   #panel{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(360px,calc(100% - 28px));
-    padding:12px;background:rgba(10,10,12,.90);backdrop-filter:blur(12px);border:1px solid #3f3f46;
+    padding:12px;background:rgba(10,10,12,.92);backdrop-filter:blur(12px);border:1px solid #3f3f46;
     display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 36px rgba(0,0,0,.95);z-index:5}
   .row{display:flex;gap:8px}
-  button, .btn-file{flex:1;padding:9px 8px;border:1px solid #3f3f46;background:#18181b;color:#d4d4d8;
+  button,.btn-file{flex:1;padding:9px 8px;border:1px solid #3f3f46;background:#18181b;color:#d4d4d8;
     cursor:pointer;font:600 12px/1.2 system-ui,-apple-system,sans-serif;transition:all .15s;text-align:center;display:inline-flex;align-items:center;justify-content:center}
-  button:hover:not(:disabled), .btn-file:hover{background:#27272a;border-color:#71717a;color:#fff}
+  button:hover:not(:disabled),.btn-file:hover{background:#27272a;border-color:#71717a;color:#fff}
   button.tab.on{background:#27272a;color:#fff;border-color:#a1a1aa;box-shadow:inset 0 0 0 1px #71717a}
   button.wmBtn.off{background:#fff;color:#000;border-color:#fff}
-  button.wmBtn.off:hover:not(:disabled){background:#e4e4e7;color:#000}
   button.primary{background:#fff;color:#000;border-color:#fff}
-  button.primary:hover:not(:disabled){background:#e4e4e7;color:#000}
   button:disabled{opacity:.4;cursor:not-allowed}
   #progWrap{width:100%;height:4px;background:#27272a;overflow:hidden;display:none}
   #progBar{width:0%;height:100%;background:#fff}
-  #status{color:#a1a1aa;font-size:11.5px;text-align:center}
-  #drop{position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;width:min(320px,90%);
-    padding:22px;border:1px dashed #52525b;background:rgba(9,9,11,.95);z-index:10}
-  .file{display:inline-block;margin-top:12px;padding:9px 16px;background:#fff;color:#000;font-weight:600;cursor:pointer}
+  #status{color:#a1a1aa;font-size:11.5px;text-align:center;word-break:break-word}
 </style>
 <script type="importmap">
 {"imports":{
@@ -42,24 +35,19 @@
 <body>
 <div id="stage"></div>
 
-<div id="drop">
-  <div id="dropMsg">File <b>./shaw.glb</b> tidak ditemukan.<br>Pilih file <b>shaw.glb</b> dari HP kamu:</div>
-  <label class="file">Pilih shaw.glb<input type="file" accept=".glb,.gltf,model/gltf-binary" hidden></label>
-</div>
-
 <div id="panel">
   <div class="row">
     <button id="tabGif" class="tab">Loop (6s)</button>
     <button id="tabVid" class="tab on">10 Detik</button>
     <button id="btnWm" class="wmBtn">Hapus WM</button>
-    <label class="btn-file" title="Ganti File GLB">📂 .GLB<input type="file" accept=".glb,.gltf,model/gltf-binary" hidden></label>
+    <label class="btn-file">📂 .GLB<input type="file" accept=".glb,.gltf,model/gltf-binary" hidden></label>
   </div>
   <div class="row">
     <button id="dlGif" disabled>⬇ Download Loop MP4</button>
     <button id="dlVid" class="primary" disabled>⬇ Download 10s MP4</button>
   </div>
   <div id="progWrap"><div id="progBar"></div></div>
-  <div id="status">Mencari shaw.glb…</div>
+  <div id="status">Inisialisasi 3D…</div>
 </div>
 
 <script type="module">
@@ -67,9 +55,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = id => document.getElementById(id);
+
+// Tangkap error tak terduga agar langsung tampil di layar HP
+window.addEventListener('error', e => {
+  $('status').textContent = 'Error: ' + (e.message || 'Gagal memuat script');
+});
 
 const EXPORT_W = 1080, EXPORT_H = 1080, FPS = 60;
 const CFG = { loopSec: 6, showSec: 10, modelWidth: 8.5, fov: 28 };
@@ -78,9 +70,6 @@ const clamp01 = v => Math.min(1, Math.max(0, v));
 const ease = x => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-/* =====================================================================
-   GERAKAN KAMERA HALUS
-   ===================================================================== */
 function choreography(s, amp, phase, time, fade, period) {
   const tau = s * Math.PI * 2;
   const sweep = -Math.sin(tau) * amp;
@@ -113,46 +102,59 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setClearColor(0x000000, 1);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.25;
 $('stage').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 const camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.1, 500);
 
-/* ===== ENVIRONMENT STUDIO ===== */
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
-pmrem.dispose();
+/* ===== ENVIRONMENT STUDIO RINGAN (TANPA EXTERNAL SHADER BERAT) ===== */
+(function buildEnv() {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x111318);
+  const addPanel = (w, h, color, x, y, z) => {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+    );
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  };
+  addPanel(14, 14, 0xffffff, 0, 10, 8);
+  addPanel(12, 12, 0xe0f2fe, -10, 2, 6);
+  addPanel(12, 12, 0xf8fafc, 10, -2, 6);
+  addPanel(14, 10, 0xcbd5e1, 0, 4, -10);
 
-const keyLight  = new THREE.DirectionalLight(0xffffff, 2.2);
-const sideLight = new THREE.DirectionalLight(0xe0f2fe, 1.4);
-const rimLight  = new THREE.DirectionalLight(0xdbeafe, 2.0);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+  pmrem.dispose();
+})();
+
+const keyLight  = new THREE.DirectionalLight(0xffffff, 2.4);
+const sideLight = new THREE.DirectionalLight(0xe0f2fe, 1.5);
+const rimLight  = new THREE.DirectionalLight(0xdbeafe, 2.2);
 rimLight.position.set(0, 5, -7);
-scene.add(keyLight, sideLight, rimLight, new THREE.AmbientLight(0xffffff, 0.25));
+scene.add(keyLight, sideLight, rimLight, new THREE.AmbientLight(0xffffff, 0.45));
 
 /* ===== WATERMARK ===== */
-function canvasTex(w, h, draw) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  draw(c.getContext('2d'));
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
-const WM_FONT = '600 54px Cinzel, "Bodoni 72", Didot, "Bodoni MT", "Playfair Display", Georgia, serif';
 function drawWatermark(g) {
   const text = 'WM BY BERLIN', gap = 11;
   g.clearRect(0, 0, 1024, 128);
-  g.font = WM_FONT; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#ffffff';
+  g.font = '600 50px Georgia, "Times New Roman", serif';
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  g.fillStyle = '#ffffff';
   const widths = [...text].map(ch => g.measureText(ch).width);
   let x = 512 - (widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1)) / 2;
   [...text].forEach((ch, i) => { g.fillText(ch, x, 64); x += widths[i] + gap; });
 }
-const wmTex = canvasTex(1024, 128, drawWatermark);
-document.fonts.load(WM_FONT).then(() => {
-  drawWatermark(wmTex.image.getContext('2d')); wmTex.needsUpdate = true;
-}).catch(() => {});
+const wmCanvas = document.createElement('canvas');
+wmCanvas.width = 1024; wmCanvas.height = 128;
+drawWatermark(wmCanvas.getContext('2d'));
+const wmTex = new THREE.CanvasTexture(wmCanvas);
+wmTex.colorSpace = THREE.SRGBColorSpace;
 
 const hudScene = new THREE.Scene();
 const hudCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
@@ -174,7 +176,7 @@ function setHideWm(next) {
 }
 $('btnWm').onclick = () => { if (!exporting) setHideWm(!hideWm); };
 
-/* ===== MODEL SHAW.GLB ===== */
+/* ===== LOADER SHAW.GLB ===== */
 const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
 const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
 const modelHolder = new THREE.Group();
@@ -198,7 +200,10 @@ function setupModel(root, fileName = 'shaw.glb') {
       if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       mats.forEach(m => {
-        if (m && m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        if (m) {
+          m.envMapIntensity = 1.4;
+          if (m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+        }
       });
     }
   });
@@ -216,73 +221,38 @@ function setupModel(root, fileName = 'shaw.glb') {
   model = root;
   loadedName = fileName;
 
-  $('drop').style.display = 'none';
   $('dlGif').disabled = $('dlVid').disabled = false;
   updateStatusIdle();
   t0 = performance.now();
 }
 
-const showDrop = (msg, reason) => {
-  if (model) return;
-  $('dropMsg').innerHTML = msg;
-  $('drop').style.display = 'block';
-  $('status').textContent = reason;
-};
-
-// Auto-fetch dengan cek status HTTP & progress bar
-(async function autoLoadShaw() {
-  try {
-    const res = await fetch('./shaw.glb');
-    if (!res.ok) {
-      showDrop(
-        'File <b>./shaw.glb</b> belum ada di folder web.<br>Pilih file <b>shaw.glb</b> dari HP kamu:',
-        `shaw.glb tidak ditemukan (HTTP ${res.status})`
-      );
-      return;
+// Muat ./shaw.glb dengan cache-buster (?v=timestamp)
+$('status').textContent = 'Mengunduh ./shaw.glb…';
+loader.load(
+  './shaw.glb?v=' + Date.now(),
+  gltf => setupModel(gltf.scene, 'shaw.glb'),
+  xhr => {
+    if (xhr.total > 0) {
+      const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+      $('status').textContent = `Mengunduh shaw.glb… ${pct}% (${(xhr.loaded / 1048576).toFixed(1)} MB)`;
+    } else if (xhr.loaded > 0) {
+      $('status').textContent = `Mengunduh shaw.glb… ${(xhr.loaded / 1048576).toFixed(1)} MB`;
     }
-    const contentLength = Number(res.headers.get('content-length') || 0);
-    const reader = res.body?.getReader();
-    if (reader && contentLength > 0) {
-      const chunks = [];
-      let received = 0;
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        received += value.length;
-        const pct = Math.min(100, Math.round((received / contentLength) * 100));
-        $('status').textContent = `Mengunduh shaw.glb… ${pct}% (${(received / 1048576).toFixed(1)} MB)`;
-      }
-      const blob = new Blob(chunks);
-      const buf = await blob.arrayBuffer();
-      $('status').textContent = 'Memproses mesh 3D…';
-      await sleep(20);
-      loader.parse(buf, '', g => setupModel(g.scene, 'shaw.glb'),
-        e => showDrop('File <b>shaw.glb</b> rusak/tidak didukung.<br>Pilih file lain:', 'Error parse: ' + (e.message || e)));
-    } else {
-      const buf = await res.arrayBuffer();
-      $('status').textContent = 'Memproses mesh 3D…';
-      await sleep(20);
-      loader.parse(buf, '', g => setupModel(g.scene, 'shaw.glb'),
-        e => showDrop('File <b>shaw.glb</b> rusak/tidak didukung.<br>Pilih file lain:', 'Error parse: ' + (e.message || e)));
-    }
-  } catch (err) {
-    showDrop(
-      'Gagal memuat <b>./shaw.glb</b>.<br>Pilih file <b>shaw.glb</b> secara manual:',
-      'Gagal memuat shaw.glb'
-    );
+  },
+  err => {
+    $('status').textContent = 'Gagal load ./shaw.glb — klik tombol 📂 .GLB di atas untuk pilih manual';
+    console.error(err);
   }
-})();
+);
 
 function loadFile(file) {
   if (!file || exporting) return;
-  $('drop').style.display = 'none';
   $('status').textContent = `Membaca ${file.name} (${(file.size / 1048576).toFixed(1)} MB)…`;
   file.arrayBuffer().then(async buf => {
     $('status').textContent = 'Memproses mesh 3D…';
     await sleep(20);
     loader.parse(buf, '', g => setupModel(g.scene, file.name),
-      e => showDrop('Gagal membaca file.<br>Pilih file <b>.glb</b> lain:', 'Error: ' + (e.message || e)));
+      e => { $('status').textContent = 'Error file: ' + (e.message || e); });
   });
 }
 document.querySelectorAll('input[type=file]').forEach(i => i.onchange = () => { loadFile(i.files[0]); i.value = ''; });
@@ -515,7 +485,6 @@ async function exportVideo(kind) {
   const stateAt = kind === 'show' ? showState : loopState;
   let message;
   try {
-    await document.fonts.load(WM_FONT).catch(() => {});
     resize(EXPORT_W);
     const res = await encodeMP4(stateAt, seconds * FPS)
              || await encodeWebM(stateAt, seconds * FPS)

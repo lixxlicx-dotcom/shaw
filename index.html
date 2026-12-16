@@ -1,828 +1,497 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SHAW 3D Liquid Chrome — wm by berlin</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-
-    html, body {
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      background: #07080a;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #f3f4f6;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      gap: 16px;
-    }
-
-    /* Frame Kanvas Kotak 1:1 Responsif */
-    .stage-wrapper {
-      position: relative;
-      width: min(88vw, 72vh, 560px);
-      aspect-ratio: 1 / 1;
-      background: #000000;
-      border-radius: 20px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85);
-    }
-
-    #canvas-container {
-      width: 100%;
-      height: 100%;
-    }
-
-    /* Indikator FPS & Durasi di pojok kiri atas kotak */
-    .badge-spec {
-      position: absolute;
-      top: 14px;
-      left: 14px;
-      z-index: 10;
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      color: rgba(255, 255, 255, 0.65);
-      background: rgba(15, 17, 22, 0.68);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      pointer-events: none;
-    }
-
-    /* Watermark wm by berlin di dalam kotak */
-    .watermark {
-      position: absolute;
-      bottom: 14px;
-      right: 16px;
-      z-index: 10;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.14em;
-      text-transform: lowercase;
-      color: rgba(255, 255, 255, 0.58);
-      background: rgba(15, 17, 22, 0.62);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      padding: 5px 11px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      pointer-events: none;
-    }
-
-    /* Status Progress Render di dalam kotak */
-    #status-badge {
-      position: absolute;
-      top: 14px;
-      right: 14px;
-      z-index: 20;
-      background: rgba(15, 17, 22, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 11px;
-      font-weight: 600;
-      color: #f9fafb;
-      display: none;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #ef4444;
-      animation: pulse 0.8s infinite alternate;
-    }
-
-    @keyframes pulse {
-      from { opacity: 0.35; transform: scale(0.85); }
-      to { opacity: 1; transform: scale(1.15); }
-    }
-
-    /* Baris Tombol di Bawah Kotak */
-    .controls {
-      width: min(88vw, 72vh, 560px);
-      display: flex;
-      gap: 10px;
-    }
-
-    button {
-      flex: 1;
-      appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(24, 27, 34, 0.9);
-      color: #f9fafb;
-      font-size: 13px;
-      font-weight: 600;
-      padding: 12px 14px;
-      border-radius: 14px;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      white-space: nowrap;
-      transition: all 0.2s ease;
-    }
-
-    button:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.16);
-      border-color: rgba(255, 255, 255, 0.38);
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    button.primary {
-      background: linear-gradient(135deg, #ffffff 0%, #b4b8c2 100%);
-      color: #050505;
-      border-color: transparent;
-    }
-
-    /* Modal Review GIF */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 50;
-      background: rgba(0, 0, 0, 0.86);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-    }
-
-    .modal-card {
-      width: min(90vw, 440px);
-      background: #12141a;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 20px;
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.9);
-    }
-
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 14px;
-      font-weight: 700;
-      color: #f9fafb;
-    }
-
-    .modal-sub {
-      font-size: 11px;
-      color: #9ca3af;
-      font-weight: 500;
-    }
-
-    .gif-preview-box {
-      width: 100%;
-      aspect-ratio: 1 / 1;
-      background: #000000;
-      border-radius: 14px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .gif-preview-box img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-      display: block;
-    }
-
-    .modal-actions {
-      display: flex;
-      gap: 10px;
-    }
-  </style>
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
-      }
-    }
-  </script>
-  <script src="https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SHAW — 3D Showcase</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;border-radius:0 !important}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;font:13px/1.4 system-ui,-apple-system,sans-serif;color:#f4f4f5}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
+  canvas{display:block;border:1px solid #27272a}
+  #panel{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:min(350px,calc(100% - 28px));
+    padding:12px;background:rgba(10,10,12,.90);backdrop-filter:blur(12px);border:1px solid #3f3f46;
+    display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 36px rgba(0,0,0,.95);z-index:5}
+  .row{display:flex;gap:8px}
+  button{flex:1;padding:9px 10px;border:1px solid #3f3f46;background:#18181b;color:#d4d4d8;
+    cursor:pointer;font:600 12.5px/1.2 system-ui,-apple-system,sans-serif;transition:all .15s}
+  button:hover:not(:disabled){background:#27272a;border-color:#71717a;color:#fff}
+  button.tab.on{background:#27272a;color:#fff;border-color:#a1a1aa;box-shadow:inset 0 0 0 1px #71717a}
+  button.wmBtn.off{background:#fff;color:#000;border-color:#fff}
+  button.wmBtn.off:hover:not(:disabled){background:#e4e4e7;color:#000}
+  button.primary{background:#fff;color:#000;border-color:#fff}
+  button.primary:hover:not(:disabled){background:#e4e4e7;color:#000}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  #progWrap{width:100%;height:4px;background:#27272a;overflow:hidden;display:none}
+  #progBar{width:0%;height:100%;background:#fff}
+  #status{color:#a1a1aa;font-size:11.5px;text-align:center}
+  #drop{position:fixed;top:40%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;width:min(320px,90%);
+    padding:22px;border:1px dashed #52525b;background:rgba(9,9,11,.95);z-index:10}
+  .file{display:inline-block;margin-top:10px;padding:8px 14px;background:#fff;color:#000;font-weight:600;cursor:pointer}
+</style>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+}}
+</script>
 </head>
 <body>
+<div id="stage"></div>
 
-  <!-- Kanvas Kotak 1:1 -->
-  <div class="stage-wrapper" id="stage-wrapper">
-    <div id="canvas-container"></div>
-    <div class="badge-spec">1:1 • 10s • 60 FPS</div>
-    <div id="status-badge">
-      <span class="dot"></span>
-      <span id="status-text">Memproses...</span>
-    </div>
-    <div class="watermark">wm by berlin</div>
+<div id="drop">
+  <div>File <b>./shaw.glb</b> tidak terbaca.<br>Pilih atau seret file <b>shaw.glb</b>:</div>
+  <label class="file">Pilih shaw.glb<input type="file" accept=".glb,.gltf" hidden></label>
+</div>
+
+<div id="panel">
+  <div class="row">
+    <button id="tabGif" class="tab">Preview Loop (6s)</button>
+    <button id="tabVid" class="tab on">Preview 10 Detik</button>
+    <button id="btnWm" class="wmBtn">Hapus WM</button>
   </div>
-
-  <!-- Tombol Aksi -->
-  <div class="controls">
-    <button id="btn-gif" class="primary">10s GIF + Review</button>
-    <button id="btn-video">Video 10s (60 FPS)</button>
+  <div class="row">
+    <button id="dlGif" disabled>⬇ Download Loop MP4</button>
+    <button id="dlVid" class="primary" disabled>⬇ Download 10s MP4</button>
   </div>
+  <div id="progWrap"><div id="progBar"></div></div>
+  <div id="status">Memuat shaw.glb…</div>
+</div>
 
-  <!-- Modal Fitur Review GIF -->
-  <div class="modal-backdrop" id="gif-modal">
-    <div class="modal-card">
-      <div class="modal-header">
-        <span>Review GIF (10 Detik • 1:1)</span>
-        <span class="modal-sub" id="gif-size-info">0 MB</span>
-      </div>
-      <div class="gif-preview-box">
-        <img id="gif-preview-img" alt="Preview GIF 10 Detik" />
-      </div>
-      <div class="modal-actions">
-        <button id="btn-close-modal">Tutup</button>
-        <button id="btn-download-gif" class="primary">Download GIF</button>
-      </div>
-    </div>
-  </div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-    import { FontLoader } from 'three/addons/loaders/FontLoader.js';
-    import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+const $ = id => document.getElementById(id);
 
-    // --- 1. SETUP SCENE & RENDERER KOTAK (1:1) ---
-    const stageWrapper = document.getElementById('stage-wrapper');
-    const container = document.getElementById('canvas-container');
+const EXPORT_W = 1080, EXPORT_H = 1080, FPS = 60;
+const CFG = { loopSec: 6, showSec: 10, modelWidth: 8.5, fov: 28 };
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x000000);
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const ease = x => { x = clamp01(x); return x * x * x * (x * (x * 6 - 15) + 10); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-    // Rasio kamera tetap 1:1 (kotak)
-    const camera = new THREE.PerspectiveCamera(38, 1.0, 0.1, 100);
-    camera.position.set(0, 0.22, 8.2);
+/* =====================================================================
+   GERAKAN KAMERA HALUS
+   ===================================================================== */
+function choreography(s, amp, phase, time, fade, period) {
+  const tau = s * Math.PI * 2;
+  const sweep = -Math.sin(tau) * amp;
+  return {
+    sweep, phase, time, fade, motion: amp, period,
+    yaw:   sweep * 24,
+    pitch: (-3.0 + Math.sin(tau * 2) * 3.5) * amp,
+    roll:  -sweep * 2.0,
+    zoom:  1.06 - 0.18 * amp
+  };
+}
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      preserveDrawingBuffer: true
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.32;
-    container.appendChild(renderer.domElement);
+function loopState(t) {
+  const p = (t % CFG.loopSec) / CFG.loopSec;
+  const amp = Math.pow(0.5 - 0.5 * Math.cos(p * Math.PI * 2), 0.65);
+  return choreography(p, amp, p, p * CFG.loopSec, 1, CFG.loopSec);
+}
 
-    function resizeSquareRenderer() {
-      const size = stageWrapper.clientWidth;
-      camera.aspect = 1.0;
-      camera.updateProjectionMatrix();
-      renderer.setSize(size, size);
-    }
-    resizeSquareRenderer();
-    window.addEventListener('resize', resizeSquareRenderer);
+function showState(t) {
+  const p = clamp01(t / CFG.showSec);
+  const s = p - 0.3 * Math.sin(p * Math.PI * 2) / (Math.PI * 2);
+  const amp = ease(p / 0.24) * ease((1 - p) / 0.24);
+  const fade = ease(p / 0.08) * ease((1 - p) / 0.14);
+  return choreography(s, amp, p, t, fade, CFG.showSec);
+}
 
-    // Pantulan studio tajam liquid chrome
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmremGenerator.fromScene(new RoomEnvironment(), 0.035).texture;
+/* ===== RENDERER ===== */
+const renderer = new THREE.WebGLRenderer({
+  antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: true
+});
+renderer.setClearColor(0x000000, 1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+$('stage').appendChild(renderer.domElement);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
-    keyLight.position.set(5, 7, 6);
-    scene.add(keyLight);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const camera = new THREE.PerspectiveCamera(CFG.fov, 1, 0.1, 500);
 
-    const redAccentLight = new THREE.PointLight(0xff2a3c, 3.0, 12);
-    redAccentLight.position.set(-2.6, 1.8, 2.4);
-    scene.add(redAccentLight);
+/* ===== ENVIRONMENT STUDIO ===== */
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
+pmrem.dispose();
 
-    const coolRimLight = new THREE.DirectionalLight(0xe0f2fe, 1.6);
-    coolRimLight.position.set(4, -5, -4);
-    scene.add(coolRimLight);
+const keyLight  = new THREE.DirectionalLight(0xffffff, 2.2);
+const sideLight = new THREE.DirectionalLight(0xe0f2fe, 1.4);
+const rimLight  = new THREE.DirectionalLight(0xdbeafe, 2.0);
+rimLight.position.set(0, 5, -7);
+scene.add(keyLight, sideLight, rimLight, new THREE.AmbientLight(0xffffff, 0.25));
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.enablePan = false;
-    controls.minDistance = 4.6;
-    controls.maxDistance = 13;
+/* ===== WATERMARK ===== */
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
-    // --- 2. MATERIAL KROM ---
-    const liquidChromeMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      metalness: 0.98,
-      roughness: 0.08
-    });
+const WM_FONT = '600 54px Cinzel, "Bodoni 72", Didot, "Bodoni MT", "Playfair Display", Georgia, serif';
+function drawWatermark(g) {
+  const text = 'EDIT BY BERLIN', gap = 11;
+  g.clearRect(0, 0, 1024, 128);
+  g.font = WM_FONT; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#ffffff';
+  const widths = [...text].map(ch => g.measureText(ch).width);
+  let x = 512 - (widths.reduce((a, b) => a + b, 0) + gap * (text.length - 1)) / 2;
+  [...text].forEach((ch, i) => { g.fillText(ch, x, 64); x += widths[i] + gap; });
+}
+const wmTex = canvasTex(1024, 128, drawWatermark);
+document.fonts.load(WM_FONT).then(() => {
+  drawWatermark(wmTex.image.getContext('2d')); wmTex.needsUpdate = true;
+}).catch(() => {});
 
-    const brushedChromeMat = new THREE.MeshStandardMaterial({
-      color: 0xdce1e8,
-      metalness: 0.92,
-      roughness: 0.21
-    });
+const hudScene = new THREE.Scene();
+const hudCam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+const wmMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: wmTex, transparent: true, depthTest: false, depthWrite: false })
+);
+wmMesh.frustumCulled = false;
+hudScene.add(wmMesh);
 
-    const darkBaseMat = new THREE.MeshStandardMaterial({
-      color: 0x090a0c,
-      metalness: 0.35,
-      roughness: 0.45
-    });
+let hideWm = false;
+function setHideWm(next) {
+  hideWm = Boolean(next);
+  const btn = $('btnWm');
+  btn.classList.toggle('off', hideWm);
+  btn.textContent = hideWm ? 'WM: Off' : 'Hapus WM';
+  wmMesh.visible = !hideWm;
+  updateStatusIdle();
+}
+$('btnWm').onclick = () => { if (!exporting) setHideWm(!hideWm); };
 
-    // --- 3. EMBLEM 3D "SHAW" (DEPAN & BELAKANG, PAS DI DALAM OVAL) ---
-    const rootStage = new THREE.Group();
-    scene.add(rootStage);
+/* ===== MODEL SHAW.GLB ===== */
+const draco = new DRACOLoader().setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+const loader = new GLTFLoader().setDRACOLoader(draco).setMeshoptDecoder(MeshoptDecoder);
+const modelHolder = new THREE.Group();
+scene.add(modelHolder);
 
-    const emblemGroup = new THREE.Group();
-    rootStage.add(emblemGroup);
+let model = null, loadedName = 'shaw.glb';
+const bounds = new THREE.Box3(), boundsSize = new THREE.Vector3(1, 1, 1);
 
-    const ovalW = 1.65;
-    const ovalH = 1.10;
-    const baseDepth = 0.32;
+function setupModel(root, fileName = 'shaw.glb') {
+  modelHolder.clear();
+  modelHolder.scale.setScalar(1);
+  modelHolder.position.set(0, 0, 0);
+  root.updateMatrixWorld(true);
 
-    function createOvalShape(rx, ry) {
-      const shape = new THREE.Shape();
-      const segs = 96;
-      for (let i = 0; i <= segs; i++) {
-        const t = (i / segs) * Math.PI * 2;
-        const x = Math.cos(t) * rx;
-        const y = Math.sin(t) * ry;
-        if (i === 0) shape.moveTo(x, y);
-        else shape.lineTo(x, y);
-      }
-      return shape;
-    }
+  const box = new THREE.Box3().setFromObject(root, true);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
 
-    const innerGeo = new THREE.ExtrudeGeometry(createOvalShape(ovalW - 0.07, ovalH - 0.07), {
-      depth: baseDepth,
-      bevelEnabled: true,
-      bevelThickness: 0.02,
-      bevelSize: 0.02,
-      bevelSegments: 3
-    });
-    innerGeo.center();
-    emblemGroup.add(new THREE.Mesh(innerGeo, darkBaseMat));
-
-    const outerShape = createOvalShape(ovalW, ovalH);
-    outerShape.holes.push(createOvalShape(ovalW - 0.09, ovalH - 0.09));
-    const outerGeo = new THREE.ExtrudeGeometry(outerShape, {
-      depth: baseDepth + 0.06,
-      bevelEnabled: true,
-      bevelThickness: 0.025,
-      bevelSize: 0.02,
-      bevelSegments: 4
-    });
-    outerGeo.center();
-    emblemGroup.add(new THREE.Mesh(outerGeo, liquidChromeMat));
-
-    new FontLoader().load(
-      'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/fonts/helvetiker_bold.typeface.json',
-      (font) => {
-        function buildShawText(zOffset, isBack) {
-          const geo = new TextGeometry('SHAW', {
-            font,
-            size: 0.72,
-            height: 0.12,
-            curveSegments: 12,
-            bevelEnabled: true,
-            bevelThickness: 0.018,
-            bevelSize: 0.012,
-            bevelSegments: 4
-          });
-          geo.computeBoundingBox();
-          const b = geo.boundingBox;
-          const w = b.max.x - b.min.x;
-          const h = b.max.y - b.min.y;
-          const cx = (b.max.x + b.min.x) / 2;
-          const cy = (b.max.y + b.min.y) / 2;
-
-          // Skala proporsional agar seluruh huruf masuk rapi di dalam bingkai oval
-          const targetMaxW = (ovalW - 0.18) * 2;
-          const targetMaxH = (ovalH - 0.16) * 2;
-          const scaleX = targetMaxW / w;
-          const scaleY = targetMaxH / h;
-
-          const pos = geo.attributes.position;
-          for (let i = 0; i < pos.count; i++) {
-            let x = (pos.getX(i) - cx) * scaleX;
-            let y = (pos.getY(i) - cy) * scaleY;
-            const z = pos.getZ(i);
-
-            const normX = Math.min(1, Math.abs(x) / (ovalW - 0.14));
-            const ovalEnvelope = Math.sqrt(Math.max(0.14, 1 - normX * normX));
-            y *= ovalEnvelope * 0.95;
-
-            pos.setXYZ(i, x, y, z);
-          }
-          geo.computeVertexNormals();
-
-          const mesh = new THREE.Mesh(geo, brushedChromeMat);
-          if (isBack) {
-            mesh.rotation.y = Math.PI;
-            mesh.position.z = -zOffset;
-          } else {
-            mesh.position.z = zOffset;
-          }
-          return mesh;
-        }
-        emblemGroup.add(buildShawText(baseDepth * 0.5, false));
-        emblemGroup.add(buildShawText(baseDepth * 0.5, true));
-      }
-    );
-
-    // --- 4. JALUR LIQUID CHROME ORGANIK (LUWES & TIDAK KAKU) ---
-    const gyroGroup = new THREE.Group();
-    rootStage.add(gyroGroup);
-
-    function getLiquidOrbitPoint(t) {
-      const rx = 2.22 + 0.15 * Math.sin(t * 2 + 0.4);
-      const rz = 1.64 + 0.13 * Math.cos(t * 3 - 0.2);
-      const x = Math.cos(t) * rx;
-      const z = Math.sin(t) * rz;
-      const y = 0.26 * Math.sin(t * 2 + 0.8) + 0.10 * Math.cos(t * 3);
-      return new THREE.Vector3(x, y, z);
-    }
-
-    function createLiquidTaperedTube(segments = 220, radialSegs = 16, baseRadius = 0.032, phase = 0) {
-      const points = [];
-      for (let i = 0; i <= segments; i++) {
-        const t = (i / segments) * Math.PI * 2;
-        points.push(getLiquidOrbitPoint(t));
-      }
-      const curve = new THREE.CatmullRomCurve3(points, true);
-      const frames = curve.computeFrenetFrames(segments, true);
-
-      const positions = [];
-      const normals = [];
-      const indices = [];
-
-      for (let i = 0; i <= segments; i++) {
-        const u = i / segments;
-        const t = u * Math.PI * 2;
-        const P = curve.getPointAt(u);
-        const N = frames.normals[i];
-        const B = frames.binormals[i];
-
-        const taper = 0.45 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(t * 2 + phase), 1.4);
-        const r = baseRadius * taper;
-
-        for (let j = 0; j <= radialSegs; j++) {
-          const v = (j / radialSegs) * Math.PI * 2;
-          const sin = Math.sin(v);
-          const cos = -Math.cos(v);
-
-          const nx = cos * N.x + sin * B.x;
-          const ny = cos * N.y + sin * B.y;
-          const nz = cos * N.z + sin * B.z;
-
-          normals.push(nx, ny, nz);
-          positions.push(P.x + r * nx, P.y + r * ny, P.z + r * nz);
-        }
-      }
-
-      for (let j = 1; j <= segments; j++) {
-        for (let i = 1; i <= radialSegs; i++) {
-          const a = (radialSegs + 1) * (j - 1) + (i - 1);
-          const b = (radialSegs + 1) * j + (i - 1);
-          const c = (radialSegs + 1) * j + i;
-          const d = (radialSegs + 1) * (j - 1) + i;
-          indices.push(a, b, d, b, c, d);
-        }
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setIndex(indices);
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-      return geo;
-    }
-
-    const mainLiquidStrand = new THREE.Mesh(
-      createLiquidTaperedTube(220, 16, 0.035, 0.3),
-      liquidChromeMat
-    );
-    gyroGroup.add(mainLiquidStrand);
-
-    const secondaryLiquidStrand = new THREE.Mesh(
-      createLiquidTaperedTube(200, 12, 0.015, 2.1),
-      liquidChromeMat
-    );
-    secondaryLiquidStrand.rotation.set(0.08, 0.12, -0.06);
-    gyroGroup.add(secondaryLiquidStrand);
-
-    // --- 5. CLUSTER 3 BINTANG Y2K MENEMPEL TEGAK MENGHADAP KELUAR ---
-    function createY2KStar(outerR, innerR, depth) {
-      const shape = new THREE.Shape();
-      const spikes = 4;
-      const step = Math.PI / spikes;
-      for (let i = 0; i < spikes * 2; i++) {
-        const r = i % 2 === 0 ? outerR : innerR;
-        const angle = i * step - Math.PI / 2;
-        const x = Math.cos(angle) * r;
-        const y = Math.sin(angle) * r;
-        if (i === 0) shape.moveTo(x, y);
-        else shape.lineTo(x, y);
-      }
-      shape.closePath();
-
-      const geo = new THREE.ExtrudeGeometry(shape, {
-        depth,
-        bevelEnabled: true,
-        bevelThickness: depth * 0.72,
-        bevelSize: outerR * 0.08,
-        bevelSegments: 5
+  root.traverse(o => {
+    if (o.isMesh) {
+      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(m => {
+        if (m && m.map) m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
       });
-      geo.center();
-      return new THREE.Mesh(geo, liquidChromeMat);
     }
+  });
 
-    const starCluster = [
-      { outerR: 0.35, innerR: 0.095, depth: 0.065, t: 1.45, offset: new THREE.Vector3(0, 0, 0) },
-      { outerR: 0.21, innerR: 0.058, depth: 0.045, t: 1.24, offset: new THREE.Vector3(0.04, 0.15, 0.02) },
-      { outerR: 0.17, innerR: 0.048, depth: 0.038, t: 1.65, offset: new THREE.Vector3(-0.04, -0.14, 0.02) }
-    ];
+  modelHolder.add(root);
 
-    starCluster.forEach((s) => {
-      const starMesh = createY2KStar(s.outerR, s.innerR, s.depth);
-      const pos = getLiquidOrbitPoint(s.t).add(s.offset);
-      starMesh.position.copy(pos);
-      // Arahkan bintang tegak menghadap keluar dari pusat cincin
-      starMesh.lookAt(pos.clone().multiplyScalar(2));
-      gyroGroup.add(starMesh);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const s = CFG.modelWidth / maxDim;
+  modelHolder.scale.setScalar(s);
+  modelHolder.position.copy(centre).multiplyScalar(-s);
+  modelHolder.updateMatrixWorld(true);
+
+  bounds.copy(box).applyMatrix4(modelHolder.matrixWorld);
+  bounds.getSize(boundsSize);
+  model = root;
+  loadedName = fileName;
+
+  $('drop').style.display = 'none';
+  $('dlGif').disabled = $('dlVid').disabled = false;
+  updateStatusIdle();
+  t0 = performance.now();
+}
+
+const fail = why => {
+  $('drop').style.display = 'block';
+  $('status').textContent = why;
+};
+
+loader.load('./shaw.glb', g => setupModel(g.scene, 'shaw.glb'), undefined,
+  () => fail('shaw.glb tidak terbaca. Pilih file secara manual.'));
+
+function loadFile(file) {
+  if (!file || exporting) return;
+  $('status').textContent = 'Membaca ' + file.name + '…';
+  file.arrayBuffer().then(buf => loader.parse(buf, '', g => setupModel(g.scene, file.name),
+    e => fail('Gagal membaca file: ' + (e.message || e))));
+}
+document.querySelectorAll('input[type=file]').forEach(i => i.onchange = () => { loadFile(i.files[0]); i.value = ''; });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+
+/* ===== UKURAN 1:1 ===== */
+let W = 1, H = 1, exporting = false;
+function resize(fixed) {
+  const css = Math.max(220, Math.min(innerWidth - 24, innerHeight - 180));
+  W = H = fixed || Math.round(css * Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  Object.assign(renderer.domElement.style, { width: css + 'px', height: css + 'px', marginBottom: '140px' });
+  camera.aspect = 1;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', () => { if (!exporting) resize(); });
+
+/* ===== KAMERA & RENDER ===== */
+function placeCamera(st) {
+  const size = boundsSize;
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const d = ((Math.max(size.x, size.y) / 2 / tan) * 1.25 + size.z / 2) * st.zoom;
+  const yaw = THREE.MathUtils.degToRad(st.yaw);
+  const pitch = THREE.MathUtils.degToRad(st.pitch);
+  const roll = THREE.MathUtils.degToRad(st.roll);
+
+  camera.position.set(
+    Math.sin(yaw) * Math.cos(pitch) * d,
+    Math.sin(pitch) * d,
+    Math.cos(yaw) * Math.cos(pitch) * d
+  );
+  camera.up.set(Math.sin(roll), Math.cos(roll), 0);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+
+  keyLight.position.set(st.sweep * 6.5, 4.0, 8.5);
+  sideLight.position.set(-st.sweep * 6, -2.5, 6);
+}
+
+const fadeMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false });
+const fadeQuad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), fadeMat);
+fadeQuad.frustumCulled = false;
+const fadeScene = new THREE.Scene();
+fadeScene.add(fadeQuad);
+
+function draw(st) {
+  if (!model) {
+    renderer.setRenderTarget(null);
+    renderer.clear();
+    return;
+  }
+  placeCamera(st);
+
+  hudCam.right = W;
+  hudCam.top = H;
+  hudCam.updateProjectionMatrix();
+
+  const wmW = W * 0.55;
+  wmMesh.visible = !hideWm;
+  wmMesh.position.set(W * 0.5, H * 0.048, 0);
+  wmMesh.scale.set(wmW, wmW * 128 / 1024, 1);
+  wmMesh.material.opacity = hideWm ? 0 : st.fade;
+
+  fadeQuad.position.set(W * 0.5, H * 0.5, 0);
+  fadeQuad.scale.set(W, H, 1);
+  fadeMat.opacity = 1 - st.fade;
+
+  renderer.setRenderTarget(null);
+  renderer.render(scene, camera);
+
+  renderer.autoClear = false;
+  if (fadeMat.opacity > 0.001) renderer.render(fadeScene, hudCam);
+  if (!hideWm) renderer.render(hudScene, hudCam);
+  renderer.autoClear = true;
+}
+
+/* ===== PREVIEW ===== */
+let previewMode = 'show', t0 = performance.now();
+function updateStatusIdle() {
+  if (!model) return;
+  const wmTag = hideWm ? ' • WM dihapus' : '';
+  $('status').textContent = (previewMode === 'loop'
+    ? `Preview Loop 1:1 (6 dtk, MP4 1080×1080) • ${loadedName}`
+    : `Preview 10 Detik 1:1 (MP4 1080×1080) • ${loadedName}`) + wmTag;
+}
+function setPreviewMode(m) {
+  previewMode = m;
+  t0 = performance.now();
+  $('tabGif').classList.toggle('on', m === 'loop');
+  $('tabVid').classList.toggle('on', m === 'show');
+  updateStatusIdle();
+}
+$('tabGif').onclick = () => { if (!exporting) setPreviewMode('loop'); };
+$('tabVid').onclick = () => { if (!exporting) setPreviewMode('show'); };
+
+renderer.setAnimationLoop(now => {
+  if (exporting) return;
+  const t = Math.max(0, (now - t0) / 1000);
+  draw(previewMode === 'show' ? showState(Math.min(t % (CFG.showSec + 0.35), CFG.showSec)) : loopState(t));
+});
+
+/* ===== EXPORT MP4 (H.264) 1080x1080 60 FPS ===== */
+const progress = (frac, label) => {
+  $('progBar').style.width = Math.round(frac * 100) + '%';
+  $('status').textContent = label;
+};
+
+async function encodeMP4(stateAt, frames) {
+  if (!window.VideoEncoder) return null;
+  let lib, pickCodec;
+  try { lib = await import('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.4/+esm'); } catch { return null; }
+
+  const base = { width: EXPORT_W, height: EXPORT_H, bitrate: 20_000_000, framerate: FPS };
+  for (const codec of ['avc1.640028', 'avc1.4D4028', 'avc1.420028']) {
+    try {
+      if ((await VideoEncoder.isConfigSupported({ ...base, codec })).supported) { pickCodec = codec; break; }
+    } catch {}
+  }
+  if (!pickCodec) return null;
+
+  const target = new lib.ArrayBufferTarget();
+  const muxer = new lib.Muxer({
+    target,
+    video: { codec: 'avc', width: EXPORT_W, height: EXPORT_H },
+    fastStart: 'in-memory'
+  });
+
+  let error = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: e => { error = e; }
+  });
+  encoder.configure({ ...base, codec: pickCodec });
+
+  for (let f = 0; f < frames && !error; f++) {
+    draw(stateAt(f / FPS));
+    const frame = new VideoFrame(renderer.domElement, {
+      timestamp: Math.round(f * 1e6 / FPS),
+      duration: Math.round(1e6 / FPS)
     });
+    encoder.encode(frame, { keyFrame: f % FPS === 0 });
+    frame.close();
+    progress((f + 1) / frames, `Merender MP4 ${f + 1}/${frames} (1080×1080, 60 FPS)…`);
+    do { await sleep(0); } while (encoder.encodeQueueSize > 4 && !error);
+  }
+  if (error) throw error;
+  await encoder.flush();
+  encoder.close();
+  muxer.finalize();
+  return { blob: new Blob([target.buffer], { type: 'video/mp4' }), ext: 'mp4' };
+}
 
-    // --- 6. KOREOGRAFI LOOP 10 DETIK WAJIB 60 FPS ---
-    const LOOP_DURATION = 10.0; // Tepat 10 detik
-    const TARGET_FPS = 60;      // Wajib 60 FPS
-    const FRAME_INTERVAL = 1000 / TARGET_FPS;
+async function encodeWebM(stateAt, frames) {
+  if (!window.VideoEncoder) return null;
+  let lib, pick;
+  try { lib = await import('https://cdn.jsdelivr.net/npm/webm-muxer@5.1.4/+esm'); } catch { return null; }
+  const base = { width: EXPORT_W, height: EXPORT_H, bitrate: 24_000_000, framerate: FPS };
+  for (const [codec, muxCodec] of [['vp09.00.50.08', 'V_VP9'], ['vp8', 'V_VP8']]) {
+    if ((await VideoEncoder.isConfigSupported({ ...base, codec })).supported) { pick = { codec, muxCodec }; break; }
+  }
+  if (!pick) return null;
 
-    let startTime = performance.now();
-    let lastFrameTime = performance.now();
-    let isExporting = false;
+  const target = new lib.ArrayBufferTarget();
+  const muxer = new lib.Muxer({ target, video: { codec: pick.muxCodec, width: EXPORT_W, height: EXPORT_H, frameRate: FPS } });
+  let error = null;
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: e => { error = e; }
+  });
+  encoder.configure({ ...base, codec: pick.codec });
 
-    function easeOutExpo(x) {
-      return x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
-    }
-
-    function easeInExpo(x) {
-      return x === 0 ? 0 : Math.pow(2, 10 * x - 10);
-    }
-
-    function applyAnimationAtTime(timeSec) {
-      const tLoop = (timeSec % LOOP_DURATION) / LOOP_DURATION; // 0..1
-
-      // Intro zoom-in (0 - 1.1s) & Outro zoom-out (8.9s - 10s)
-      let scale = 1.0;
-      if (tLoop < 0.11) {
-        scale = easeOutExpo(tLoop / 0.11);
-      } else if (tLoop > 0.89) {
-        scale = 1.0 - easeInExpo((tLoop - 0.89) / 0.11);
-      }
-      rootStage.scale.setScalar(Math.max(0.001, scale));
-
-      const phase = tLoop * Math.PI * 2;
-
-      // Emblem SHAW melayang lembut dengan ayunan 3D
-      emblemGroup.position.y = Math.sin(phase * 2) * 0.05;
-      emblemGroup.rotation.set(
-        Math.sin(phase) * 0.14,
-        Math.sin(phase * 2) * 0.28 - 0.14,
-        Math.cos(phase) * 0.06
-      );
-
-      // Jalur Liquid Chrome + 3 Bintang berputar gyroscope 3D
-      gyroGroup.rotation.set(
-        0.48 + Math.sin(phase) * 0.62 + phase * 1.0,
-        -0.25 + phase * 2.0,
-        0.35 + Math.cos(phase) * 0.52
-      );
-
-      // Kilatan cahaya merah menyapu logam
-      redAccentLight.position.set(
-        Math.cos(phase * 2) * 3.0,
-        Math.sin(phase * 3) * 2.2,
-        2.5
-      );
-    }
-
-    function animate(now) {
-      requestAnimationFrame(animate);
-      if (isExporting) return;
-
-      const delta = now - lastFrameTime;
-      if (delta >= FRAME_INTERVAL * 0.9) {
-        lastFrameTime = now - (delta % FRAME_INTERVAL);
-        const elapsedSec = (now - startTime) / 1000;
-        applyAnimationAtTime(elapsedSec);
-        controls.update();
-        renderer.render(scene, camera);
-      }
-    }
-    requestAnimationFrame(animate);
-
-    // --- 7. HELPER CANVAS EXPORT KOTAK + WATERMARK "wm by berlin" ---
-    const exportCanvas = document.createElement('canvas');
-    const exportCtx = exportCanvas.getContext('2d');
-
-    function drawSquareFrameWithWatermark(size) {
-      exportCanvas.width = size;
-      exportCanvas.height = size;
-
-      exportCtx.fillStyle = '#000000';
-      exportCtx.fillRect(0, 0, size, size);
-      exportCtx.drawImage(renderer.domElement, 0, 0, size, size);
-
-      const fontSize = Math.max(12, Math.round(size * 0.025));
-      exportCtx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-      exportCtx.fillStyle = 'rgba(255, 255, 255, 0.6)';
-      exportCtx.textAlign = 'right';
-      exportCtx.textBaseline = 'bottom';
-      exportCtx.fillText('wm by berlin', size - Math.round(size * 0.035), size - Math.round(size * 0.03));
-
-      return exportCanvas;
-    }
-
-    const statusBadge = document.getElementById('status-badge');
-    const statusText = document.getElementById('status-text');
-    const btnGif = document.getElementById('btn-gif');
-    const btnVideo = document.getElementById('btn-video');
-
-    function setBusy(busy, msg = '') {
-      isExporting = busy;
-      btnGif.disabled = busy;
-      btnVideo.disabled = busy;
-      if (busy) {
-        statusText.textContent = msg;
-        statusBadge.style.display = 'inline-flex';
-      } else {
-        statusBadge.style.display = 'none';
-      }
-    }
-
-    // --- 8. FITUR 10 DETIK GIF + REVIEW GIF ---
-    const gifModal = document.getElementById('gif-modal');
-    const gifPreviewImg = document.getElementById('gif-preview-img');
-    const gifSizeInfo = document.getElementById('gif-size-info');
-    const btnCloseModal = document.getElementById('btn-close-modal');
-    const btnDownloadGif = document.getElementById('btn-download-gif');
-    let currentGifUrl = null;
-
-    btnCloseModal.addEventListener('click', () => {
-      gifModal.style.display = 'none';
+  for (let f = 0; f < frames && !error; f++) {
+    draw(stateAt(f / FPS));
+    const frame = new VideoFrame(renderer.domElement, {
+      timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS)
     });
+    encoder.encode(frame, { keyFrame: f % FPS === 0 });
+    frame.close();
+    progress((f + 1) / frames, `Merender WebM ${f + 1}/${frames} (1080×1080, 60 FPS)…`);
+    do { await sleep(0); } while (encoder.encodeQueueSize > 4 && !error);
+  }
+  if (error) throw error;
+  await encoder.flush();
+  encoder.close();
+  muxer.finalize();
+  return { blob: new Blob([target.buffer], { type: 'video/webm' }), ext: 'webm' };
+}
 
-    btnDownloadGif.addEventListener('click', () => {
-      if (!currentGifUrl) return;
-      const a = document.createElement('a');
-      a.href = currentGifUrl;
-      a.download = 'shaw-10s-square-wm-by-berlin.gif';
-      a.click();
-    });
+async function recordRealtime(stateAt, seconds) {
+  if (!window.MediaRecorder || !renderer.domElement.captureStream) throw new Error('browser tidak mendukung rekam video');
+  const mime = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+  if (!mime) throw new Error('format video tidak didukung');
+  draw(stateAt(0));
+  const stream = renderer.domElement.captureStream(FPS);
+  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 24_000_000 });
+  const chunks = [];
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  const done = new Promise(r => { rec.onstop = r; });
+  rec.start();
+  await new Promise(resolve => {
+    const start = performance.now();
+    const tick = now => {
+      const t = Math.max(0, (now - start) / 1000);
+      if (t >= seconds) return resolve();
+      draw(stateAt(t));
+      progress(t / seconds, `Merekam ${t.toFixed(1)}/${seconds} dtk…`);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  rec.stop();
+  await done;
+  stream.getTracks().forEach(t => t.stop());
+  const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+  return { blob: new Blob(chunks, { type: mime }), ext };
+}
 
-    btnGif.addEventListener('click', async () => {
-      setBusy(true, 'Menyiapkan GIF 10s...');
-      try {
-        const workerRes = await fetch('https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js');
-        const workerBlob = await workerRes.blob();
-        const workerUrl = URL.createObjectURL(workerBlob);
+async function exportVideo(kind) {
+  if (exporting || !model) return;
+  exporting = true;
+  setPreviewMode(kind);
+  const buttons = ['dlGif', 'dlVid', 'tabGif', 'tabVid', 'btnWm'].map($);
+  buttons.forEach(b => b.disabled = true);
+  $('progWrap').style.display = 'block';
+  progress(0, 'Menyiapkan export…');
 
-        const gifSize = 420; // Kotak 1:1 (420x420)
-        renderer.setSize(gifSize, gifSize, false);
+  const seconds = kind === 'show' ? CFG.showSec : CFG.loopSec;
+  const stateAt = kind === 'show' ? showState : loopState;
+  let message;
+  try {
+    await document.fonts.load(WM_FONT).catch(() => {});
+    resize(EXPORT_W);
+    const res = await encodeMP4(stateAt, seconds * FPS)
+             || await encodeWebM(stateAt, seconds * FPS)
+             || await recordRealtime(stateAt, seconds);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(res.blob);
+    a.download = kind === 'show'
+      ? `shaw-10s-60fps-1080x1080.${res.ext}`
+      : `shaw-loop-6s-60fps-1080x1080.${res.ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    message = 'Berhasil diunduh: ' + a.download;
+  } catch (e) {
+    message = 'Export gagal: ' + (e.message || e);
+  }
+  exporting = false;
+  resize();
+  t0 = performance.now();
+  buttons.forEach(b => b.disabled = false);
+  $('progWrap').style.display = 'none';
+  $('status').textContent = message;
+}
+$('dlGif').onclick = () => exportVideo('loop');
+$('dlVid').onclick = () => exportVideo('show');
 
-        const gif = new GIF({
-          workers: 2,
-          quality: 10,
-          width: gifSize,
-          height: gifSize,
-          workerScript: workerUrl
-        });
-
-        // 10 detik penuh (200 frame @ 50ms = 10.000ms / 10 detik)
-        const totalFrames = 200;
-        const frameDelayMs = 50;
-
-        for (let i = 0; i < totalFrames; i++) {
-          const simTime = (i / totalFrames) * LOOP_DURATION;
-          applyAnimationAtTime(simTime);
-          renderer.render(scene, camera);
-
-          const frameCanvas = drawSquareFrameWithWatermark(gifSize);
-          gif.addFrame(frameCanvas, { copy: true, delay: frameDelayMs });
-
-          if (i % 5 === 0) {
-            const pct = Math.round(((i + 1) / totalFrames) * 100);
-            statusText.textContent = `Render GIF 10s (${pct}%)...`;
-            await new Promise((r) => setTimeout(r, 4));
-          }
-        }
-
-        resizeSquareRenderer();
-        statusText.textContent = 'Menyusun Review GIF...';
-
-        gif.on('finished', (blob) => {
-          if (currentGifUrl) URL.revokeObjectURL(currentGifUrl);
-          currentGifUrl = URL.createObjectURL(blob);
-
-          const sizeMB = (blob.size / (1024 * 1024)).toFixed(2);
-          gifSizeInfo.textContent = `${sizeMB} MB • 10 Detik`;
-          gifPreviewImg.src = currentGifUrl;
-          gifModal.style.display = 'flex';
-
-          URL.revokeObjectURL(workerUrl);
-          setBusy(false);
-        });
-
-        gif.render();
-      } catch (err) {
-        console.error(err);
-        resizeSquareRenderer();
-        alert('Gagal merender GIF. Periksa koneksi internet untuk memuat encoder.');
-        setBusy(false);
-      }
-    });
-
-    // --- 9. FITUR EXPORT VIDEO 10 DETIK WAJIB 60 FPS (KOTAK 1:1) ---
-    btnVideo.addEventListener('click', () => {
-      setBusy(true, 'Rekam 10s • 60 FPS...');
-
-      const videoSize = 720; // Kotak 720x720 HD
-      renderer.setSize(videoSize, videoSize, false);
-      drawSquareFrameWithWatermark(videoSize);
-
-      // Wajib 60 FPS
-      const stream = exportCanvas.captureStream(60);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm';
-
-      const recorder = new MediaRecorder(stream, {
-        mimeType,
-        videoBitsPerSecond: 8_000_000
-      });
-
-      const chunks = [];
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
-      };
-
-      recorder.onstop = () => {
-        resizeSquareRenderer();
-        const blob = new Blob(chunks, { type: mimeType });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'shaw-10s-60fps-square-wm-by-berlin.webm';
-        a.click();
-        URL.revokeObjectURL(url);
-        setBusy(false);
-      };
-
-      const totalVideoFrames = 600; // 10 detik x 60 FPS = 600 frame presisi
-      let frameIdx = 0;
-
-      recorder.start();
-
-      function step60FpsVideo() {
-        if (frameIdx >= totalVideoFrames) {
-          recorder.stop();
-          return;
-        }
-
-        const simTime = (frameIdx / totalVideoFrames) * LOOP_DURATION;
-        applyAnimationAtTime(simTime);
-        renderer.render(scene, camera);
-        drawSquareFrameWithWatermark(videoSize);
-
-        if (frameIdx % 30 === 0) {
-          const secLeft = Math.ceil((totalVideoFrames - frameIdx) / 60);
-          statusText.textContent = `Rekam 60 FPS (${secLeft}s)...`;
-        }
-
-        frameIdx += 1;
-        setTimeout(step60FpsVideo, 1000 / 60);
-      }
-
-      step60FpsVideo();
-    });
-  </script>
+resize();
+</script>
 </body>
 </html>

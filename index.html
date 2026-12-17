@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SHAW — Liquid Chrome Loop</title>
+<title>SHAW — Liquid Chrome Loop (Live TikTok 60fps)</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas#view{position:fixed;left:50%;top:0;transform:translateX(-50%);display:block;touch-action:none}
-#bar{position:fixed;left:0;right:0;bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 8px}
-button{font:600 12px/1 system-ui,sans-serif;letter-spacing:.03em;color:#eee;background:rgba(20,20,22,.85);border:1px solid #666;border-radius:999px;padding:10px 14px;cursor:pointer;white-space:nowrap}
-button:hover:not(:disabled){border-color:#fff;background:#222}
+#bar{position:fixed;left:0;right:0;bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 8px;z-index:1}
+button,label.btn-file{font:600 12px/1 system-ui,sans-serif;letter-spacing:.03em;color:#eee;background:rgba(20,20,22,.85);border:1px solid #666;border-radius:999px;padding:10px 14px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+button:hover:not(:disabled),label.btn-file:hover{border-color:#fff;background:#222}
 button:disabled{opacity:.55;cursor:default}
+button#bLiveDl{border-color:#ff2c55;color:#fff}
+button#bLiveDl:hover:not(:disabled){background:rgba(255,44,85,.25)}
+#logoInput{display:none}
 #pv{position:fixed;inset:0;background:rgba(0,0,0,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:2}
 #pv[hidden]{display:none}
 #pvBox img,#pvBox video{display:block;width:min(92vw,calc(100vh - 110px));aspect-ratio:1;background:#000;border:1px solid #333;border-radius:12px}
@@ -19,10 +22,19 @@ button:disabled{opacity:.55;cursor:default}
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="bar"><button id="bGif" disabled>Export GIF</button><button id="bVid" disabled>Export Video 10 Detik (60fps)</button><button id="bSee" disabled>Lihat Hasil</button><button id="bDl" disabled>Download</button><button id="bWm" aria-pressed="true">WM: ON</button></div>
+<div id="bar">
+  <label class="btn-file" for="logoInput">Upload Logo</label>
+  <input id="logoInput" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml">
+  <button id="bLogo" aria-pressed="false" disabled>Logo: OFF</button>
+  <button id="bLiveDl" disabled>Download Live TikTok (14s Loop)</button>
+  <button id="bVid" disabled>Export Video 10s (60fps)</button>
+  <button id="bGif" disabled>Export GIF</button>
+  <button id="bSee" disabled>Lihat Hasil</button>
+  <button id="bDl" disabled>Download</button>
+  <button id="bWm" aria-pressed="true">WM: ON</button>
+</div>
 <div id="pv" hidden><div id="pvBox"></div><div id="pvBtn"><button id="pvDl">Download</button><button id="pvX">Tutup</button></div></div>
 
-<!-- Butuh 2 file dalam satu folder: index.html (file ini) dan model.js (data model SHAW) -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
 <script src="model.js"></script>
 <script type="importmap">
@@ -38,36 +50,49 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Muxer, ArrayBufferTarget } from 'https://unpkg.com/mp4-muxer@5.1.3/build/mp4-muxer.mjs';
 const WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js';
 
-/* ---------- konfigurasi ---------- */
 const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.5;
-const GIF_SIDE = 640, GIF_DELAY = 70, VIDEO_SIDE = 1080, VIDEO_FPS = 60;
+const GIF_SIDE = 400, GIF_DELAY = 20, VIDEO_SIDE = 1080, VIDEO_FPS = 60;
 const EMBLEM_W = 3.0;
 
-/* ---------- renderer ---------- */
 const view = document.getElementById('view');
-const renderer = new T.WebGLRenderer({canvas:view, antialias:true});
+const renderer = new T.WebGLRenderer({canvas:view, antialias:true, powerPreference:'high-performance'});
 renderer.setClearColor(0x000000,1);
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(30,1,.1,100);
 
-/* ---------- glow (bloom) ---------- */
 const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType, samples:4}));
 composer.setPixelRatio(1);
 composer.addPass(new RenderPass(scene,camera));
-const bloom = new UnrealBloomPass(new T.Vector2(540,540), .16, .15, 2.2);   // kekuatan, sebaran, ambang
+const VS='varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
+composer.addPass(new ShaderPass({ uniforms:{tDiffuse:{value:null}}, vertexShader:VS,
+  fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec3 c=texture2D(tDiffuse,vUv).rgb; float m=max(c.r,max(c.g,c.b)); gl_FragColor=vec4(c*min(1.0,3.0/max(m,1e-4)),1.0); }` }));
+const bloom = new UnrealBloomPass(new T.Vector2(540,540), .16, .15, 2.2);
 composer.addPass(bloom);
+composer.addPass(new ShaderPass({ uniforms:{tDiffuse:{value:null}}, vertexShader:VS,
+  fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){
+      vec3 c=texture2D(tDiffuse,vUv).rgb;
+      const float H=0.31;
+      if(vUv.y<H){
+        float d=H-vUv.y, fade=pow(clamp(1.0-d/0.24,0.0,1.0),1.6);
+        vec2 p=vec2(vUv.x+sin(d*140.0)*d*0.012, H+d);
+        vec3 m=texture2D(tDiffuse,p).rgb*0.4
+              +texture2D(tDiffuse,p+vec2(d*0.02,0.0)).rgb*0.3+texture2D(tDiffuse,p-vec2(d*0.02,0.0)).rgb*0.3;
+        c+=min(m,vec3(1.5))*0.34*fade;
+      }
+      gl_FragColor=vec4(c,1.0);
+    }` }));
 composer.addPass(new OutputPass());
 
-/* ---------- environment studio kontras tinggi ---------- */
 function makeEnv(){
   const room = new RoomEnvironment(renderer);
-  // gelapkan dinding ruangan supaya pantulan chrome kontras
   room.traverse(o=>{ if(o.isMesh && o.material.side===T.BackSide) o.material.color.setScalar(.02); });
   const strip=(color,power,w,h,x,y,z)=>{
     const m=new T.Mesh(new T.PlaneGeometry(w,h), new T.MeshBasicMaterial({color:new T.Color(color).multiplyScalar(power),side:T.DoubleSide}));
@@ -86,9 +111,8 @@ scene.environment = makeEnv();
 const key = new T.DirectionalLight(0xffffff,1.6); key.position.set(-3,4,5); scene.add(key);
 const sweep = new T.PointLight(0xffffff,14,0,2); scene.add(sweep);
 
-/* ---------- material ---------- */
 const uTime = {value:0}, uSweep = {value:-9};
-function liquid(mat,amp,freq,sweepOn){           // riak halus pada normal = kesan logam cair
+function liquid(mat,amp,freq,sweepOn){
   mat.onBeforeCompile = s=>{
     s.uniforms.uTime = uTime; s.uniforms.uSweep = uSweep;
     s.vertexShader = 'varying vec3 vObj;\n' + s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvObj = position;');
@@ -115,14 +139,13 @@ const matte   = new T.MeshStandardMaterial({color:0x060607,metalness:.1,roughnes
 const frameMat= liquid(chrome.clone(), .025, 3.0, true);
 liquid(brushed, .04, 4.6, true);
 
-/* ---------- emblem SHAW dari GLB (sudah diringkas) ---------- */
 const root = new T.Group(); scene.add(root);
 const emblem = new T.Group(); root.add(emblem);
 const model = new T.Group(); emblem.add(model);
 (function buildEmblem(){
   const data = window.SHAW_MODEL;
   const bytes = s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
-  const k = EMBLEM_W/1.1873;                       // lebar asli model
+  const k = EMBLEM_W/1.1873;
   [frameMat,brushed,matte].forEach((mat,i)=>{
     const d=data[i], q=new Int16Array(bytes(d.p)), n=new Int8Array(bytes(d.n));
     const pos=new Float32Array(q.length), uv=new Float32Array(q.length/3*2);
@@ -137,9 +160,43 @@ const model = new T.Group(); emblem.add(model);
   });
 })();
 
-/* ---------- pita liquid chrome yang mengalir mengelilingi logo ---------- */
-const chain=new T.Group(); root.add(chain);               // lepas dari logo, punya orbit sendiri
-// pita logam cair: penampang pipih membulat, digerakkan ulang tiap frame
+const extraLogo = new T.Group();
+extraLogo.visible = false;
+emblem.add(extraLogo);
+let extraLogoMesh = null;
+function setExtraLogoTexture(url) {
+  new T.TextureLoader().load(url, (tex) => {
+    tex.colorSpace = T.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const aspect = tex.image && tex.image.height ? tex.image.width / tex.image.height : 1;
+    const w = 1.05 * Math.min(1.6, Math.max(0.65, aspect));
+    const h = w / aspect;
+    if (extraLogoMesh) {
+      extraLogo.remove(extraLogoMesh);
+      extraLogoMesh.geometry.dispose();
+      extraLogoMesh.material.dispose();
+    }
+    const logoMat = liquid(
+      new T.MeshPhysicalMaterial({
+        map: tex, transparent: true, alphaTest: 0.05,
+        metalness: 0.85, roughness: 0.12,
+        clearcoat: 1.0, clearcoatRoughness: 0.06,
+        envMapIntensity: 1.8, side: T.DoubleSide
+      }),
+      0.02, 3.5, true
+    );
+    extraLogoMesh = new T.Mesh(new T.BoxGeometry(w, h, 0.045), logoMat);
+    extraLogoMesh.position.set(0, 1.48, 0.08);
+    extraLogo.add(extraLogoMesh);
+    extraLogo.visible = true;
+    const bLogo = document.getElementById('bLogo');
+    bLogo.disabled = false;
+    bLogo.textContent = 'Logo: ON';
+    bLogo.setAttribute('aria-pressed', 'true');
+  });
+}
+
+const chain=new T.Group(); root.add(chain);
 const SEG=700, RAD=28, ribbonGeo=new T.BufferGeometry();
 const rPos=new Float32Array((SEG+1)*RAD*3), rNor=new Float32Array((SEG+1)*RAD*3);
 { const idx=[];
@@ -152,8 +209,8 @@ const rPos=new Float32Array((SEG+1)*RAD*3), rNor=new Float32Array((SEG+1)*RAD*3)
 }
 const ribbonMat=liquid(new T.MeshStandardMaterial({color:0xffffff,metalness:1,roughness:.07,envMapIntensity:2.6}), .2, 3.4);
 const ribbon=new T.Mesh(ribbonGeo,ribbonMat); ribbon.frustumCulled=false; chain.add(ribbon);
-const ARC=Math.PI*1.75, ORBIT=1.98;                        // panjang pita & radius orbit (logo berjari-jari 1.53)
-const cP=new T.Vector3(), cW=new T.Vector3(), cN=new T.Vector3(), cT=new T.Vector3(), rad=new T.Vector3(), w0=new T.Vector3(), n0=new T.Vector3(), fa=new T.Vector3(), fb=new T.Vector3();
+const ARC=Math.PI*1.75, ORBIT=1.98;
+const cP=new T.Vector3(), cW=new T.Vector3(), cN=new T.Vector3(), cT=new T.Vector3(), rad=new T.Vector3(), w0=new T.Vector3(), fa=new T.Vector3(), fb=new T.Vector3();
 function flowPoint(a,t,out){
   const r=ORBIT+.1*Math.sin(3*a-t*4);
   return out.set(Math.cos(a)*r, Math.sin(a)*r, .2*Math.sin(2*a+t*3)+.07*Math.sin(5*a-t*5));
@@ -161,16 +218,16 @@ function flowPoint(a,t,out){
 function updateRibbon(t){
   chain.rotation.set(-1.15+.25*Math.sin(t*.7), .28*Math.sin(t*.53), .3*Math.sin(t*.4));
   for(let i=0;i<=SEG;i++){
-    const u=i/SEG, a=t*2.1+u*ARC;                             // kepala pita terus berputar
+    const u=i/SEG, a=t*2.1+u*ARC;
     flowPoint(a,t,cP);
     cT.subVectors(flowPoint(a+.01,t,fa),flowPoint(a-.01,t,fb)).normalize();
     rad.set(Math.cos(a),Math.sin(a),0).addScaledVector(cT,-rad.dot(cT)).normalize();
     w0.crossVectors(rad,cT).normalize();
-    const tw=.9*Math.sin(a*2.5-t*3)+.25*Math.sin(a*5+t*2);    // pelintiran cairan
+    const tw=.9*Math.sin(a*2.5-t*3)+.25*Math.sin(a*5+t*2);
     const c=Math.cos(tw), sn=Math.sin(tw);
     cW.copy(w0).multiplyScalar(c).addScaledVector(rad,sn);
     cN.copy(rad).multiplyScalar(c).addScaledVector(w0,-sn);
-    const end=clamp(Math.min(u,1-u)*ARC*ORBIT/1.4);           // ujung meruncing
+    const end=clamp(Math.min(u,1-u)*ARC*ORBIT/1.4);
     const hw=(.15+.05*Math.sin(a*4-t*5))*(.08+.92*end);
     const th=(.062+.028*Math.sin(a*7-t*7))*(.15+.85*end);
     for(let j=0;j<RAD;j++){
@@ -183,7 +240,6 @@ function updateRibbon(t){
   ribbonGeo.attributes.position.needsUpdate=ribbonGeo.attributes.normal.needsUpdate=true;
 }
 
-/* ---------- lens flare / glint ---------- */
 function glintTexture(tint){
   const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d');
   g.globalCompositeOperation='lighter';
@@ -201,7 +257,6 @@ function makeGlint(tex){
   const s=new T.Sprite(new T.SpriteMaterial({map:tex,blending:T.AdditiveBlending,transparent:true,depthWrite:false,toneMapped:false}));
   root.add(s); return s;
 }
-// titik kilau pada tepi bingkai oval (sudut, warna, fase)
 const rimGlints=[[2.35,gWhite,0],[-.75,gWhite,.37],[.85,gWhite,.68]].map(([a,tex,ph])=>({s:makeGlint(tex),a,ph}));
 const tmp=new T.Vector3(), toCam=new T.Vector3();
 function placeGlint(sprite,worldPoint,strength,size){
@@ -212,7 +267,6 @@ function placeGlint(sprite,worldPoint,strength,size){
   sprite.material.opacity=strength;
 }
 
-/* ---------- watermark (dirender di canvas, ikut ke GIF & video) ---------- */
 const hud=new T.Scene(), hudCam=new T.OrthographicCamera(0,1,1,0,-1,1);
 const wmCanvas=document.createElement('canvas'); wmCanvas.width=512; wmCanvas.height=96;
 { const g=wmCanvas.getContext('2d'); g.font='500 50px system-ui,Segoe UI,Arial,sans-serif';
@@ -221,12 +275,12 @@ const wmTex=new T.CanvasTexture(wmCanvas); wmTex.colorSpace=T.SRGBColorSpace;
 const wm=new T.Mesh(new T.PlaneGeometry(1,1), new T.MeshBasicMaterial({map:wmTex,transparent:true,depthTest:false,toneMapped:false}));
 hud.add(wm);
 
-function setSize(side){                     // panggung selalu kotak (1:1)
+function setSize(side){
   renderer.setSize(side,side,false);
-  composer.setSize(side,side); bloom.setSize(540,540);   // glow sama di semua ukuran
+  composer.setSize(side,side); bloom.setSize(540,540);
   camera.aspect=1;
   const fit=3.4, tan=Math.tan(T.MathUtils.degToRad(camera.fov/2));
-  camera.position.set(0,0,fit/tan); camera.lookAt(0,0,0);
+  camera.position.set(0,-.3,fit/tan); camera.lookAt(0,-.3,0);
   camera.updateProjectionMatrix();
   hudCam.right=side; hudCam.top=side; hudCam.updateProjectionMatrix();
   const hh=side*.056, ww=hh*512/96;
@@ -241,7 +295,6 @@ function screenSize(){
   setSize(Math.round(css*d));
 }
 
-/* ---------- koreografi (fungsi murni terhadap waktu) ---------- */
 const clamp=x=>Math.min(1,Math.max(0,x));
 const easeOut=x=>1-Math.pow(1-x,3);
 const easeInOut=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
@@ -250,24 +303,22 @@ const tilt={x:0,y:0,tx:0,ty:0};
 
 function update(t,len){
   uTime.value=t;
-  uSweep.value=-3.2+6.4*clamp(((t+1.2)%3.5)/1.3);          // menyapu tiap 3,5 detik
+  uSweep.value=-3.2+6.4*clamp(((t+1.2)%3.5)/1.3);
   const inP=clamp(t/INTRO), outP=clamp((t-(len-OUTRO))/OUTRO);
   const out=1-easeInOut(outP);
   const sRing=easeOut(inP)*out, sLogo=easeOut(clamp((t-.12)/(INTRO-.12)))*out;
   root.scale.setScalar(Math.max(1e-5,sRing));
-  emblem.scale.setScalar(sRing>1e-5?sLogo/sRing:0);     // logo tak pernah lebih besar dari cincin
+  emblem.scale.setScalar(sRing>1e-5?sLogo/sRing:0);
   root.position.y=.07*Math.sin(t*1.35)*sRing;
   root.rotation.set(tilt.x,tilt.y,0);
 
   const e=easeInOut(inP);
-  // logo: dua putaran penuh 360°, berhenti sebentar menghadap depan di antaranya
   const main=clamp((t-INTRO)/(len-INTRO-OUTRO));
   const spin=Math.PI*2*(easeInOut(clamp((main-.06)/.36))+easeInOut(clamp((main-.56)/.36)));
   emblem.rotation.set(
     .17*Math.sin(t*1.05+.6)*e + .25*outP,
     mix(-2.2,0,easeOut(inP)) + .22*Math.sin(t*.92)*e + spin + 1.6*outP*outP,
     .035*Math.sin(t*.7)*e);
-  // sisi belakang model asli cacat (garis tengah H hilang): tukar ke sisi depan saat posisi menyamping
   model.rotation.y=Math.cos(emblem.rotation.y)<0 ? Math.PI : 0;
   updateRibbon(t);
   sweep.position.set(5*Math.cos(t*1.25), 2.2*Math.sin(t*.8), 3);
@@ -275,7 +326,7 @@ function update(t,len){
 
   const vis=clamp(sLogo*1.2-.2);
   rimGlints.forEach(g=>{
-    const c=(t/3.6+g.ph)%1;                                 // sapuan berkala
+    const c=(t/3.6+g.ph)%1;
     const a=g.a+(c-.5)*.9;
     const strength=Math.pow(Math.max(0,Math.sin(Math.PI*clamp((c-.3)/.4))),3)*vis;
     const hw=EMBLEM_W/2*.965, hh=hw*.7426;
@@ -291,7 +342,6 @@ function draw(t,len){
   renderer.autoClear=false; renderer.render(hud,hudCam);
 }
 
-/* ---------- loop layar ---------- */
 let busy=false, t0=performance.now();
 function frame(now){
   requestAnimationFrame(frame);
@@ -303,10 +353,21 @@ addEventListener('resize',()=>{ if(!busy) screenSize(); });
 addEventListener('pointermove',e=>{ tilt.ty=(e.clientX/innerWidth-.5)*.35; tilt.tx=(e.clientY/innerHeight-.5)*.22; });
 addEventListener('pointerleave',()=>{ tilt.tx=tilt.ty=0; });
 
-/* ---------- ekspor ---------- */
-const bGif=document.getElementById('bGif'), bVid=document.getElementById('bVid');
+const bGif=document.getElementById('bGif'), bVid=document.getElementById('bVid'), bLiveDl=document.getElementById('bLiveDl');
 const bDl=document.getElementById('bDl'), bWm=document.getElementById('bWm');
-let last=null;                                  // hasil ekspor terakhir
+const bLogo=document.getElementById('bLogo'), logoInput=document.getElementById('logoInput');
+let last=null;
+
+logoInput.onchange=(e)=>{
+  const f=e.target.files?.[0];
+  if(!f) return;
+  setExtraLogoTexture(URL.createObjectURL(f));
+};
+bLogo.onclick=()=>{
+  extraLogo.visible=!extraLogo.visible;
+  bLogo.textContent='Logo: '+(extraLogo.visible?'ON':'OFF');
+  bLogo.setAttribute('aria-pressed',extraLogo.visible);
+};
 bWm.onclick=()=>{ wm.visible=!wm.visible; bWm.textContent='WM: '+(wm.visible?'ON':'OFF'); bWm.setAttribute('aria-pressed',wm.visible); };
 bDl.onclick=()=>{ if(last) save(last.blob,last.name); };
 const bSee=document.getElementById('bSee'), pv=document.getElementById('pv'), pvBox=document.getElementById('pvBox');
@@ -314,7 +375,7 @@ function closePreview(){
   const el=pvBox.firstChild; if(el){ URL.revokeObjectURL(el.src); pvBox.textContent=''; }
   pv.hidden=true;
 }
-function openPreview(){                        // putar hasil ekspor terakhir (GIF / video)
+function openPreview(){
   if(!last) return; closePreview();
   const gifFile=last.name.endsWith('.gif'), el=document.createElement(gifFile?'img':'video');
   if(!gifFile){ el.autoplay=el.loop=el.muted=el.controls=el.playsInline=true; }
@@ -325,15 +386,15 @@ document.getElementById('pvX').onclick=closePreview;
 document.getElementById('pvDl').onclick=()=>bDl.onclick();
 addEventListener('keydown',e=>{ if(e.key==='Escape') closePreview(); });
 function finish(blob,name){ last={blob,name}; save(blob,name); setTimeout(openPreview); }
-function lock(){ busy=true; bGif.disabled=bVid.disabled=bWm.disabled=bDl.disabled=bSee.disabled=true; tilt.x=tilt.y=tilt.tx=tilt.ty=0; }
-function unlock(){ busy=false; bGif.disabled=bVid.disabled=bWm.disabled=false; bDl.disabled=bSee.disabled=!last;
+function lock(){ busy=true; bGif.disabled=bVid.disabled=bLiveDl.disabled=bWm.disabled=bDl.disabled=bSee.disabled=bLogo.disabled=true; tilt.x=tilt.y=tilt.tx=tilt.ty=0; }
+function unlock(){ busy=false; bGif.disabled=bVid.disabled=bLiveDl.disabled=bWm.disabled=false; bLogo.disabled=!extraLogoMesh; bDl.disabled=bSee.disabled=!last;
   if(last) bDl.textContent='Download '+(last.name.endsWith('.gif')?'GIF':'Video');
-  bGif.textContent='Export GIF'; bVid.textContent='Export Video 10 Detik (60fps)'; screenSize(); t0=performance.now(); }
+  bGif.textContent='Export GIF'; bVid.textContent='Export Video 10s (60fps)'; bLiveDl.textContent='Download Live TikTok (14s Loop)'; screenSize(); t0=performance.now(); }
 function save(blob,name){
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
-function fail(btn,msg,err){ console.error(err); unlock(); btn.textContent=msg; setTimeout(()=>{ if(!busy) btn.textContent=btn===bGif?'Export GIF':'Export Video 10 Detik (60fps)'; },3500); }
+function fail(btn,msg,err){ console.error(err); unlock(); btn.textContent=msg; setTimeout(()=>{ if(!busy) unlock(); },3500); }
 
 bGif.onclick=async()=>{
   lock();
@@ -356,63 +417,14 @@ bGif.onclick=async()=>{
   }catch(err){ fail(bGif,'GIF gagal',err); }
 };
 
-bVid.onclick=async()=>{
+function recordVideo(targetBtn, prefix, duration){
+  if(!window.MediaRecorder||!view.captureStream){ targetBtn.textContent='Browser tidak mendukung'; return; }
   lock();
   try{
     setSize(VIDEO_SIDE);
-
-    // Metode utama: WebCodecs + mp4-muxer (dijamin 60 fps mulus offline frame-by-frame)
-    if(typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined'){
-      const totalFrames = VIDEO_LEN * VIDEO_FPS;
-      const target = new ArrayBufferTarget();
-      const muxer = new Muxer({
-        target,
-        video: { codec: 'avc', width: VIDEO_SIDE, height: VIDEO_SIDE },
-        fastStart: 'in-memory',
-      });
-      const encoder = new VideoEncoder({
-        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-        error: (e) => { throw e; },
-      });
-      encoder.configure({
-        codec: 'avc1.640028', // H.264 High Profile Level 4.0
-        width: VIDEO_SIDE,
-        height: VIDEO_SIDE,
-        bitrate: 16_000_000,  // 16 Mbps
-        framerate: VIDEO_FPS,
-      });
-
-      const frameDur = Math.round(1_000_000 / VIDEO_FPS);
-      for(let i = 0; i < totalFrames; i++){
-        const t = i / VIDEO_FPS;
-        draw(Math.min(t, VIDEO_LEN - 0.001), VIDEO_LEN);
-
-        const vf = new VideoFrame(view, {
-          timestamp: Math.round((i * 1_000_000) / VIDEO_FPS),
-          duration: frameDur,
-        });
-        encoder.encode(vf, { keyFrame: i % (VIDEO_FPS * 2) === 0 });
-        vf.close();
-
-        if(i % 5 === 0 || i === totalFrames - 1){
-          bVid.textContent = `Merender ${Math.round(((i + 1) / totalFrames) * 100)}%`;
-          await new Promise(r => setTimeout(r, 0));
-        }
-      }
-
-      bVid.textContent = 'Menyusun MP4...';
-      await encoder.flush();
-      muxer.finalize();
-      finish(new Blob([target.buffer], { type: 'video/mp4' }), 'shaw-chrome-10s-60fps.mp4');
-      unlock();
-      return;
-    }
-
-    // Fallback jika browser tidak mendukung WebCodecs
-    if(!window.MediaRecorder||!view.captureStream){ fail(bVid,'Browser tidak mendukung'); return; }
-    const type=['video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
+    const type=['video/mp4;codecs=avc1.64002A','video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
       .find(m=>MediaRecorder.isTypeSupported(m));
-    draw(0,VIDEO_LEN);
+    draw(0,duration);
     const stream=view.captureStream(VIDEO_FPS);
     const rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:20e6});
     const chunks=[]; let aborted=false, raf=0;
@@ -422,28 +434,31 @@ bVid.onclick=async()=>{
     rec.onstop=()=>{
       document.removeEventListener('visibilitychange',onHide);
       stream.getTracks().forEach(x=>x.stop());
-      if(aborted){ fail(bVid,'Batal: tab disembunyikan'); return; }
-      finish(new Blob(chunks,{type:rec.mimeType}), 'shaw-chrome-10s-60fps.'+(rec.mimeType.includes('mp4')?'mp4':'webm'));
+      if(aborted){ fail(targetBtn,'Batal: tab disembunyikan'); return; }
+      finish(new Blob(chunks,{type:rec.mimeType}), `${prefix}-60fps.`+(rec.mimeType.includes('mp4')?'mp4':'webm'));
       unlock();
     };
     rec.onstart=()=>{
       const start=performance.now();
       const step=()=>{
         const t=(performance.now()-start)/1000;
-        draw(Math.min(t,VIDEO_LEN-.001),VIDEO_LEN);
-        bVid.textContent=`Merekam ${Math.min(VIDEO_LEN,Math.ceil(t))}/${VIDEO_LEN} dtk`;
-        if(t<VIDEO_LEN) raf=requestAnimationFrame(step); else stop();
+        draw(Math.min(t,duration-.001),duration);
+        targetBtn.textContent=`60fps ${Math.min(duration,Math.ceil(t))}/${duration}s`;
+        if(t<duration) raf=requestAnimationFrame(step); else stop();
       };
       step();
     };
     document.addEventListener('visibilitychange',onHide);
     rec.start(1000);
-  }catch(err){ fail(bVid,'Export gagal',err); }
-};
+  }catch(err){ fail(targetBtn,'Rekam gagal',err); }
+}
+
+bLiveDl.onclick=()=>recordVideo(bLiveDl,'shaw-tiktok-live-loop-14s',LOOP);
+bVid.onclick=()=>recordVideo(bVid,'shaw-chrome-10s',VIDEO_LEN);
 
 screenSize();
-window.__shaw={draw,LOOP,chain,emblem,root,camera};
-bGif.disabled=bVid.disabled=false;
+window.__shaw={draw,LOOP,chain,emblem,root,camera,extraLogo};
+bGif.disabled=bVid.disabled=bLiveDl.disabled=false;
 requestAnimationFrame(frame);
 </script>
 </body>

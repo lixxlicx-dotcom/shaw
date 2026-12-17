@@ -31,7 +31,7 @@ button:disabled{opacity:.55;cursor:default}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
 <script>
 (function(){
-  const v = '20261217-1';
+  const v = '20261217-2';
   const s = document.createElement('script');
   s.src = 'model.js?v=' + encodeURIComponent(v);
   s.async = false;
@@ -54,7 +54,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-const APP_VER = '20261217-1';
+const APP_VER = '20261217-2';
 const WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js?v=' + encodeURIComponent(APP_VER);
 
 const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.6;
@@ -326,54 +326,53 @@ function evalMotion(t, len, opts={}){
   const phase = isLoop ? ((t % len) / len) : clamp(t / len);
   const twoPi = Math.PI * 2;
 
+  const outroDur = isShowcase ? 2.2 : OUTRO;
   let outP = 0;
   if(isLoop){
     const tail = clamp((phase - 0.86) / 0.14);
     outP = tail * tail * (3 - 2 * tail);
   } else {
-    outP = easeInOut(clamp((t - (len - OUTRO)) / OUTRO));
+    const rawOut = clamp((t - (len - outroDur)) / outroDur);
+    outP = rawOut * rawOut * (3 - 2 * rawOut);
   }
 
   const inP = isLoop ? 1.0 : clamp(t / INTRO);
-  const outFlow = 1.0 - outP * 0.88;
-  const exitScale = isLoop ? (1.0 - outP * 0.14) : (1.0 - easeInOut(outP));
+  const outFlow = 1.0 - outP * 0.65;
+  const exitScale = isLoop ? (1.0 - outP * 0.14) : (1.0 - outP * 0.84);
 
   const sRing = isLoop ? exitScale : (easeOut(inP) * exitScale);
   const sLogo = isLoop ? exitScale : (easeOut(clamp((t - .12) / (INTRO - .12))) * exitScale);
 
   const flowT = isLoop ? (phase * twoPi) : (t * 1.15);
-  const driftY = Math.sin(flowT) * 0.085 * outFlow - outP * 0.18;
-  const driftX = Math.sin(flowT * 0.5) * 0.05 * outP;
+  const driftY = Math.sin(flowT) * 0.085 * outFlow - outP * 0.11;
+  const driftX = Math.sin(flowT * 0.5) * 0.04 * outP;
 
   let spinAngle = 0;
   if(isLoop){
     spinAngle = twoPi * 2 * phase;
   } else {
-    const main = clamp((t - INTRO) / (len - INTRO - OUTRO));
-    const ramped = main < 0.5
-      ? easeInOut(main * 2) * 0.54
-      : 0.54 + easeInOut((main - 0.5) * 2) * 0.46;
-    spinAngle = twoPi * 2 * ramped;
+    const u = clamp(t / len);
+    spinAngle = twoPi * 1.65 * (u < 0.5 ? 2*u*u : 1 - Math.pow(-2*u+2,2)/2);
   }
 
   const e = isLoop ? 1.0 : easeInOut(inP);
-  const rotX = 0.16 * Math.sin(flowT * 0.85 + 0.6) * e - 0.22 * outP;
-  const rotY = (isLoop ? 0 : mix(-2.2, 0, easeOut(inP)) * (1 - outP))
-             + 0.22 * Math.sin(flowT * 0.75) * e
+  const rotX = 0.15 * Math.sin(flowT * 0.85 + 0.6) * e - 0.12 * outP;
+  const rotY = (isLoop ? 0 : mix(-1.4, 0, easeOut(inP)) * (1 - outP * 0.5))
+             + 0.20 * Math.sin(flowT * 0.75) * e
              + spinAngle
-             + 0.65 * easeInOut(outP);
-  const rotZ = 0.04 * Math.sin(flowT * 0.6) * e + 0.08 * Math.sin(outP * Math.PI);
+             + 0.35 * outP;
+  const rotZ = 0.04 * Math.sin(flowT * 0.6) * e + 0.05 * Math.sin(outP * Math.PI);
 
   let camZ = BASE_CAM_Z;
   let camY = -0.3;
   let flash = 0.0;
   if(isShowcase){
     const zoomCurve = Math.sin(clamp(t / len) * Math.PI);
-    camZ = BASE_CAM_Z - zoomCurve * 0.42 + outP * 0.35;
-    camY = -0.3 + Math.sin(clamp(t / len) * Math.PI * 2) * 0.04;
-    const f1 = Math.exp(-Math.pow((t - 4.4) / 0.14, 2.0));
-    const f2 = Math.exp(-Math.pow((t - 7.2) / 0.14, 2.0));
-    flash = clamp(f1 + f2 * 0.75);
+    camZ = BASE_CAM_Z - zoomCurve * 0.34 + outP * 0.22;
+    camY = -0.3 + Math.sin(clamp(t / len) * Math.PI * 2) * 0.035;
+    const f1 = Math.exp(-Math.pow((t - 4.4) / 0.16, 2.0));
+    const f2 = Math.exp(-Math.pow((t - 7.2) / 0.16, 2.0));
+    flash = clamp(f1 + f2 * 0.65);
   }
 
   return {

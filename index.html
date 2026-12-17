@@ -24,7 +24,7 @@ button#bLiveDl:hover:not(:disabled){background:rgba(255,44,85,.25)}
 <div id="bar">
   <button id="bLiveDl" disabled>Download Live TikTok (60fps)</button>
   <button id="bVid" disabled>Export Video 10s (60fps)</button>
-  <button id="bGif" disabled>Export GIF</button>
+  <button id="bGif" disabled>Export GIF Loop</button>
   <button id="bSee" disabled>Lihat Hasil</button>
   <button id="bDl" disabled>Download</button>
   <button id="bWm" aria-pressed="true">WM: ON</button>
@@ -50,7 +50,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js';
 
-const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.5;
+const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.6;
 const GIF_SIDE = 480, GIF_DELAY = 20, VIDEO_FPS = 60;
 const LIVE_SIDE = 1080, VID_SIDE = 1080;
 const EMBLEM_W = 3.0;
@@ -74,21 +74,60 @@ const bloom = new UnrealBloomPass(new T.Vector2(540,540), .16, .15, 2.2);
 composer.addPass(bloom);
 
 const uFloorRefl = {value:1.0};
-const floorPass = new ShaderPass({ uniforms:{tDiffuse:{value:null}, uFloorRefl:uFloorRefl}, vertexShader:VS,
-  fragmentShader:`uniform sampler2D tDiffuse; uniform float uFloorRefl; varying vec2 vUv;
+const uShowcaseFx = {value:0.0};
+const uFlash = {value:0.0};
+
+const fxPass = new ShaderPass({
+  uniforms:{
+    tDiffuse:{value:null},
+    uFloorRefl:uFloorRefl,
+    uShowcaseFx:uShowcaseFx,
+    uFlash:uFlash
+  },
+  vertexShader:VS,
+  fragmentShader:`
+    uniform sampler2D tDiffuse;
+    uniform float uFloorRefl;
+    uniform float uShowcaseFx;
+    uniform float uFlash;
+    varying vec2 vUv;
     void main(){
-      vec3 c=texture2D(tDiffuse,vUv).rgb;
-      const float H=0.31;
-      if(vUv.y<H && uFloorRefl>0.001){
-        float d=H-vUv.y, fade=pow(clamp(1.0-d/0.24,0.0,1.0),1.6);
-        vec2 p=vec2(vUv.x+sin(d*140.0)*d*0.012, H+d);
-        vec3 m=texture2D(tDiffuse,p).rgb*0.4
-              +texture2D(tDiffuse,p+vec2(d*0.02,0.0)).rgb*0.3+texture2D(tDiffuse,p-vec2(d*0.02,0.0)).rgb*0.3;
-        c+=min(m,vec3(1.5))*0.34*fade*uFloorRefl;
+      vec2 uv = vUv;
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+
+      if(uShowcaseFx > 0.001){
+        vec2 centered = uv - 0.5;
+        float dist = length(centered);
+        vec2 dir = dist > 1e-4 ? centered / dist : vec2(0.0);
+        float caAmt = smoothstep(0.18, 0.72, dist) * 0.0045 * uShowcaseFx;
+        float r = texture2D(tDiffuse, uv + dir * caAmt).r;
+        float b = texture2D(tDiffuse, uv - dir * caAmt).b;
+        c.r = mix(c.r, r, 0.85);
+        c.b = mix(c.b, b, 0.85);
+
+        float vig = smoothstep(0.82, 0.34, dist);
+        c *= mix(1.0, mix(0.66, 1.04, vig), uShowcaseFx);
       }
-      gl_FragColor=vec4(c,1.0);
-    }` });
-composer.addPass(floorPass);
+
+      const float H = 0.31;
+      if(uv.y < H && uFloorRefl > 0.001){
+        float d = H - uv.y;
+        float fade = pow(clamp(1.0 - d / 0.24, 0.0, 1.0), 1.6);
+        vec2 p = vec2(uv.x + sin(d * 140.0) * d * 0.012, H + d);
+        vec3 m = texture2D(tDiffuse, p).rgb * 0.4
+              + texture2D(tDiffuse, p + vec2(d * 0.02, 0.0)).rgb * 0.3
+              + texture2D(tDiffuse, p - vec2(d * 0.02, 0.0)).rgb * 0.3;
+        c += min(m, vec3(1.5)) * 0.34 * fade * uFloorRefl;
+      }
+
+      if(uFlash > 0.0001 && uShowcaseFx > 0.001){
+        c += vec3(0.95, 0.97, 1.0) * uFlash * 0.14 * uShowcaseFx;
+      }
+
+      gl_FragColor = vec4(c, 1.0);
+    }`
+});
+composer.addPass(fxPass);
 composer.addPass(new OutputPass());
 
 function makeEnv(){
@@ -240,12 +279,12 @@ const wmTex=new T.CanvasTexture(wmCanvas); wmTex.colorSpace=T.SRGBColorSpace;
 const wm=new T.Mesh(new T.PlaneGeometry(1,1), new T.MeshBasicMaterial({map:wmTex,transparent:true,depthTest:false,toneMapped:false}));
 hud.add(wm);
 
+const BASE_CAM_Z = 3.4 / Math.tan(T.MathUtils.degToRad(15));
 function setSize(side){
   renderer.setSize(side,side,false);
   composer.setSize(side,side); bloom.setSize(540,540);
   camera.aspect=1;
-  const fit=3.4, tan=Math.tan(T.MathUtils.degToRad(camera.fov/2));
-  camera.position.set(0,-.3,fit/tan); camera.lookAt(0,-.3,0);
+  camera.position.set(0,-.3,BASE_CAM_Z); camera.lookAt(0,-.3,0);
   camera.updateProjectionMatrix();
   hudCam.right=side; hudCam.top=side; hudCam.updateProjectionMatrix();
   const hh=side*.056, ww=hh*512/96;
@@ -266,45 +305,116 @@ const easeInOut=x=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
 const mix=(a,b,k)=>a+(b-a)*k;
 const tilt={x:0,y:0,tx:0,ty:0};
 
-function update(t,len){
-  uTime.value=t;
-  uSweep.value=-3.2+6.4*clamp(((t+1.2)%3.5)/1.3);
-  const inP=clamp(t/INTRO), outP=clamp((t-(len-OUTRO))/OUTRO);
-  const out=1-easeInOut(outP);
-  const sRing=easeOut(inP)*out, sLogo=easeOut(clamp((t-.12)/(INTRO-.12)))*out;
-  root.scale.setScalar(Math.max(1e-5,sRing));
-  emblem.scale.setScalar(sRing>1e-5?sLogo/sRing:0);
-  root.position.y=.07*Math.sin(t*1.35)*sRing;
-  root.rotation.set(tilt.x,tilt.y,0);
+function evalMotion(t, len, opts={}){
+  const isLoop = !!opts.loop;
+  const isShowcase = !!opts.showcase;
 
-  const e=easeInOut(inP);
-  const main=clamp((t-INTRO)/(len-INTRO-OUTRO));
-  const spin=Math.PI*2*(easeInOut(clamp((main-.06)/.36))+easeInOut(clamp((main-.56)/.36)));
-  emblem.rotation.set(
-    .17*Math.sin(t*1.05+.6)*e + .25*outP,
-    mix(-2.2,0,easeOut(inP)) + .22*Math.sin(t*.92)*e + spin + 1.6*outP*outP,
-    .035*Math.sin(t*.7)*e);
-  model.rotation.y=Math.cos(emblem.rotation.y)<0 ? Math.PI : 0;
-  updateRibbon(t);
-  sweep.position.set(5*Math.cos(t*1.25), 2.2*Math.sin(t*.8), 3);
+  const phase = isLoop ? ((t % len) / len) : clamp(t / len);
+  const twoPi = Math.PI * 2;
+
+  let outP = 0;
+  if(isLoop){
+    const tail = clamp((phase - 0.86) / 0.14);
+    outP = tail * tail * (3 - 2 * tail);
+  } else {
+    outP = easeInOut(clamp((t - (len - OUTRO)) / OUTRO));
+  }
+
+  const inP = isLoop ? 1.0 : clamp(t / INTRO);
+  const outFlow = 1.0 - outP * 0.88;
+  const exitScale = isLoop ? (1.0 - outP * 0.14) : (1.0 - easeInOut(outP));
+
+  const sRing = isLoop ? exitScale : (easeOut(inP) * exitScale);
+  const sLogo = isLoop ? exitScale : (easeOut(clamp((t - .12) / (INTRO - .12))) * exitScale);
+
+  const flowT = isLoop ? (phase * twoPi) : (t * 1.15);
+  const driftY = Math.sin(flowT) * 0.085 * outFlow - outP * 0.18;
+  const driftX = Math.sin(flowT * 0.5) * 0.05 * outP;
+
+  let spinAngle = 0;
+  if(isLoop){
+    spinAngle = twoPi * 2 * phase;
+  } else {
+    const main = clamp((t - INTRO) / (len - INTRO - OUTRO));
+    const ramped = main < 0.5
+      ? easeInOut(main * 2) * 0.54
+      : 0.54 + easeInOut((main - 0.5) * 2) * 0.46;
+    spinAngle = twoPi * 2 * ramped;
+  }
+
+  const e = isLoop ? 1.0 : easeInOut(inP);
+  const rotX = 0.16 * Math.sin(flowT * 0.85 + 0.6) * e - 0.22 * outP;
+  const rotY = (isLoop ? 0 : mix(-2.2, 0, easeOut(inP)) * (1 - outP))
+             + 0.22 * Math.sin(flowT * 0.75) * e
+             + spinAngle
+             + 0.65 * easeInOut(outP);
+  const rotZ = 0.04 * Math.sin(flowT * 0.6) * e + 0.08 * Math.sin(outP * Math.PI);
+
+  let camZ = BASE_CAM_Z;
+  let camY = -0.3;
+  let flash = 0.0;
+  if(isShowcase){
+    const zoomCurve = Math.sin(clamp(t / len) * Math.PI);
+    camZ = BASE_CAM_Z - zoomCurve * 0.42 + outP * 0.35;
+    camY = -0.3 + Math.sin(clamp(t / len) * Math.PI * 2) * 0.04;
+    const f1 = Math.exp(-Math.pow((t - 4.4) / 0.14, 2.0));
+    const f2 = Math.exp(-Math.pow((t - 7.2) / 0.14, 2.0));
+    flash = clamp(f1 + f2 * 0.75);
+  }
+
+  return {
+    shaderT: isLoop ? (phase * LOOP) : t,
+    sRing,
+    sLogo,
+    driftX,
+    driftY,
+    rotX,
+    rotY,
+    rotZ,
+    camZ,
+    camY,
+    flash
+  };
+}
+
+function update(t, len, opts={}){
+  const m = evalMotion(t, len, opts);
+  uTime.value = m.shaderT;
+  uSweep.value = -3.2 + 6.4 * clamp(((m.shaderT + 1.2) % 3.5) / 1.3);
+  uFlash.value = m.flash;
+
+  camera.position.set(0, m.camY, m.camZ);
+  camera.lookAt(0, m.camY, 0);
+
+  root.scale.setScalar(Math.max(1e-5, m.sRing));
+  emblem.scale.setScalar(m.sRing > 1e-5 ? m.sLogo / m.sRing : 0);
+  root.position.set(m.driftX, m.driftY, 0);
+  root.rotation.set(tilt.x, tilt.y, 0);
+
+  emblem.rotation.set(m.rotX, m.rotY, m.rotZ);
+  model.rotation.y = Math.cos(emblem.rotation.y) < 0 ? Math.PI : 0;
+
+  updateRibbon(m.shaderT);
+  sweep.position.set(5 * Math.cos(m.shaderT * 1.25), 2.2 * Math.sin(m.shaderT * .8), 3);
   root.updateMatrixWorld(true);
 
-  const vis=clamp(sLogo*1.2-.2);
+  const vis = clamp(m.sLogo * 1.2 - .2);
   rimGlints.forEach(g=>{
-    const c=(t/3.6+g.ph)%1;
-    const a=g.a+(c-.5)*.9;
-    const strength=Math.pow(Math.max(0,Math.sin(Math.PI*clamp((c-.3)/.4))),3)*vis;
-    const hw=EMBLEM_W/2*.965, hh=hw*.7426;
-    tmp.set(Math.cos(a)*hw, Math.sin(a)*hh, .27);
-    if(Math.cos(emblem.rotation.y)<0) tmp.z=-tmp.z;
+    const c = (m.shaderT / 3.6 + g.ph) % 1;
+    const a = g.a + (c - .5) * .9;
+    const strength = Math.pow(Math.max(0, Math.sin(Math.PI * clamp((c - .3) / .4))), 3) * vis;
+    const hw = EMBLEM_W / 2 * .965, hh = hw * .7426;
+    tmp.set(Math.cos(a) * hw, Math.sin(a) * hh, .27);
+    if(Math.cos(emblem.rotation.y) < 0) tmp.z = -tmp.z;
     emblem.localToWorld(tmp);
-    placeGlint(g.s,tmp,strength,1.4*sRing);
+    placeGlint(g.s, tmp, strength, 1.4 * m.sRing);
   });
 }
-function draw(t,len){
-  update(t,len);
-  renderer.autoClear=true; composer.render();
-  renderer.autoClear=false; renderer.render(hud,hudCam);
+
+function draw(t, len, opts={}){
+  update(t, len, opts);
+  renderer.autoClear = true; composer.render();
+  renderer.autoClear = false; renderer.render(hud, hudCam);
 }
 
 let busy=false, t0=performance.now();
@@ -312,7 +422,7 @@ function frame(now){
   requestAnimationFrame(frame);
   if(busy) return;
   tilt.x+=(tilt.tx-tilt.x)*.06; tilt.y+=(tilt.ty-tilt.y)*.06;
-  draw(Math.max(0,(now-t0)/1000)%LOOP, LOOP);
+  draw(Math.max(0,(now-t0)/1000)%LOOP, LOOP, {loop:true, showcase:false});
 }
 addEventListener('resize',()=>{ if(!busy) screenSize(); });
 addEventListener('pointermove',e=>{ tilt.ty=(e.clientX/innerWidth-.5)*.35; tilt.tx=(e.clientY/innerHeight-.5)*.22; });
@@ -345,10 +455,12 @@ function unlock(){
   busy=false;
   chain.visible=true;
   uFloorRefl.value=1.0;
+  uShowcaseFx.value=0.0;
+  uFlash.value=0.0;
   bGif.disabled=bVid.disabled=bLiveDl.disabled=bWm.disabled=false;
   bDl.disabled=bSee.disabled=!last;
   if(last) bDl.textContent='Download '+(last.name.endsWith('.gif')?'GIF':'Video');
-  bGif.textContent='Export GIF'; bVid.textContent='Export Video 10s (60fps)'; bLiveDl.textContent='Download Live TikTok (60fps)';
+  bGif.textContent='Export GIF Loop'; bVid.textContent='Export Video 10s (60fps)'; bLiveDl.textContent='Download Live TikTok (60fps)';
   screenSize(); t0=performance.now();
 }
 function save(blob,name){
@@ -360,6 +472,10 @@ function fail(btn,msg,err){ console.error(err); unlock(); btn.textContent=msg; s
 bGif.onclick=async()=>{
   lock();
   try{
+    chain.visible=true;
+    uFloorRefl.value=0.0;
+    uShowcaseFx.value=0.0;
+    uFlash.value=0.0;
     const W=GIF_SIDE, H=GIF_SIDE; setSize(W);
     const copy=document.createElement('canvas'); copy.width=W; copy.height=H;
     const g=copy.getContext('2d',{willReadFrequently:true});
@@ -367,7 +483,7 @@ bGif.onclick=async()=>{
     const gif=new GIF({workers:Math.min(4,navigator.hardwareConcurrency||2),quality:8,width:W,height:H,workerScript:workerURL,background:'#000',repeat:0});
     const n=Math.round(LOOP*1000/GIF_DELAY);
     for(let i=0;i<n;i++){
-      draw(i*GIF_DELAY/1000,LOOP);
+      draw(i*GIF_DELAY/1000, LOOP, {loop:true, showcase:false});
       g.drawImage(view,0,0);
       gif.addFrame(g,{copy:true,delay:GIF_DELAY});
       if(i%4===0){ bGif.textContent=`Merender ${Math.round(i/n*100)}%`; await new Promise(r=>setTimeout(r)); }
@@ -378,19 +494,26 @@ bGif.onclick=async()=>{
   }catch(err){ fail(bGif,'GIF gagal',err); }
 };
 
-async function recordVideo({targetBtn, prefix, duration, side, logoOnly}){
+async function recordVideo({targetBtn, prefix, duration, side, mode}){
   if(!window.MediaRecorder||!view.captureStream){ targetBtn.textContent='Browser tidak mendukung'; return; }
   lock();
   let aborted = false;
   try{
-    chain.visible = !logoOnly;
-    uFloorRefl.value = logoOnly ? 0.0 : 1.0;
+    const isLiveTikTok = (mode === 'live-tiktok');
+    const isShowcase = (mode === 'showcase-10s');
+
+    chain.visible = !isLiveTikTok;
+    uFloorRefl.value = isLiveTikTok ? 0.0 : 1.0;
+    uShowcaseFx.value = isShowcase ? 1.0 : 0.0;
+    uFlash.value = 0.0;
+
     setSize(side);
 
     const type=['video/mp4;codecs=avc1.64002A','video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
       .find(m=>MediaRecorder.isTypeSupported(m));
 
-    draw(0, duration);
+    const motionOpts = { loop: isLiveTikTok, showcase: isShowcase };
+    draw(0, duration, motionOpts);
     const stream = view.captureStream(VIDEO_FPS);
     const rec = new MediaRecorder(stream, {
       mimeType: type,
@@ -421,7 +544,7 @@ async function recordVideo({targetBtn, prefix, duration, side, logoOnly}){
       const step = ()=>{
         if(aborted){ resolve(); return; }
         const t = (performance.now() - start) / 1000;
-        draw(Math.min(t, duration - .001), duration);
+        draw(Math.min(t, duration - .001), duration, motionOpts);
         targetBtn.textContent = `60fps ${Math.min(duration, Math.ceil(t))}/${duration}s`;
         if(t < duration) requestAnimationFrame(step);
         else resolve();
@@ -441,18 +564,18 @@ async function recordVideo({targetBtn, prefix, duration, side, logoOnly}){
 
 bLiveDl.onclick = ()=>recordVideo({
   targetBtn: bLiveDl,
-  prefix: 'shaw-live-tiktok-logo-only',
+  prefix: 'shaw-live-tiktok-loop',
   duration: LOOP,
   side: LIVE_SIDE,
-  logoOnly: true
+  mode: 'live-tiktok'
 });
 
 bVid.onclick = ()=>recordVideo({
   targetBtn: bVid,
-  prefix: 'shaw-chrome-10s',
+  prefix: 'shaw-showcase-10s',
   duration: VIDEO_LEN,
   side: VID_SIDE,
-  logoOnly: false
+  mode: 'showcase-10s'
 });
 
 screenSize();

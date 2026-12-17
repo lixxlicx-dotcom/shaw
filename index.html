@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SHAW — Liquid Chrome (60fps Light)</title>
+<title>SHAW — Liquid Chrome Loop (Live TikTok 60fps)</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas#view{position:fixed;left:50%;top:0;transform:translateX(-50%);display:block;touch-action:none}
@@ -51,24 +51,26 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js';
 
 const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.5;
-const GIF_SIDE = 360, GIF_DELAY = 20, VIDEO_FPS = 60;
-const LIVE_SIDE = 720, VID_SIDE = 720;
+const GIF_SIDE = 480, GIF_DELAY = 20, VIDEO_FPS = 60;
+const LIVE_SIDE = 1080, VID_SIDE = 1080;
 const EMBLEM_W = 3.0;
 
 const view = document.getElementById('view');
-const renderer = new T.WebGLRenderer({canvas:view, antialias:false, powerPreference:'high-performance', preserveDrawingBuffer:false});
+const renderer = new T.WebGLRenderer({canvas:view, antialias:true, powerPreference:'high-performance'});
 renderer.setClearColor(0x000000,1);
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 const scene = new T.Scene();
 const camera = new T.PerspectiveCamera(30,1,.1,100);
 
-// RenderTarget ringan tanpa MSAA samples:4 & tanpa HalfFloatType agar HP kuat 60fps
-const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1,1));
+const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType, samples:4}));
 composer.setPixelRatio(1);
 composer.addPass(new RenderPass(scene,camera));
 const VS='varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
-const bloom = new UnrealBloomPass(new T.Vector2(256,256), .16, .15, 2.2);
+composer.addPass(new ShaderPass({ uniforms:{tDiffuse:{value:null}}, vertexShader:VS,
+  fragmentShader:`uniform sampler2D tDiffuse; varying vec2 vUv;
+    void main(){ vec3 c=texture2D(tDiffuse,vUv).rgb; float m=max(c.r,max(c.g,c.b)); gl_FragColor=vec4(c*min(1.0,3.0/max(m,1e-4)),1.0); }` }));
+const bloom = new UnrealBloomPass(new T.Vector2(540,540), .16, .15, 2.2);
 composer.addPass(bloom);
 
 const uFloorRefl = {value:1.0};
@@ -80,7 +82,8 @@ const floorPass = new ShaderPass({ uniforms:{tDiffuse:{value:null}, uFloorRefl:u
       if(vUv.y<H && uFloorRefl>0.001){
         float d=H-vUv.y, fade=pow(clamp(1.0-d/0.24,0.0,1.0),1.6);
         vec2 p=vec2(vUv.x+sin(d*140.0)*d*0.012, H+d);
-        vec3 m=texture2D(tDiffuse,p).rgb*0.5+texture2D(tDiffuse,p+vec2(d*0.018,0.0)).rgb*0.25+texture2D(tDiffuse,p-vec2(d*0.018,0.0)).rgb*0.25;
+        vec3 m=texture2D(tDiffuse,p).rgb*0.4
+              +texture2D(tDiffuse,p+vec2(d*0.02,0.0)).rgb*0.3+texture2D(tDiffuse,p-vec2(d*0.02,0.0)).rgb*0.3;
         c+=min(m,vec3(1.5))*0.34*fade*uFloorRefl;
       }
       gl_FragColor=vec4(c,1.0);
@@ -123,11 +126,11 @@ function liquid(mat,amp,freq,sweepOn){
   return mat;
 }
 function brushedTexture(){
-  const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d');
+  const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d');
   let seed=7; const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
-  g.fillStyle='#bbb'; g.fillRect(0,0,256,256);
-  for(let i=0;i<1000;i++){ const v=150+rnd()*105|0; g.fillStyle=`rgba(${v},${v},${v},.3)`; g.fillRect(rnd()*256-50,rnd()*256,30+rnd()*150,1); }
-  const t=new T.CanvasTexture(c); t.wrapS=t.wrapT=T.RepeatWrapping; return t;
+  g.fillStyle='#bbb'; g.fillRect(0,0,512,512);
+  for(let i=0;i<2600;i++){ const v=150+rnd()*105|0; g.fillStyle=`rgba(${v},${v},${v},.3)`; g.fillRect(rnd()*512-100,rnd()*512,60+rnd()*300,1); }
+  const t=new T.CanvasTexture(c); t.wrapS=t.wrapT=T.RepeatWrapping; t.anisotropy=8; return t;
 }
 const brush = brushedTexture();
 const chrome  = liquid(new T.MeshStandardMaterial({color:0xf2f4f7,metalness:1,roughness:.06,envMapIntensity:1.25}), .07, 3.2);
@@ -158,8 +161,7 @@ const model = new T.Group(); emblem.add(model);
 })();
 
 const chain=new T.Group(); root.add(chain);
-// Jauh lebih ringan di CPU (sebelumnya 700 x 28)
-const SEG=180, RAD=12, ribbonGeo=new T.BufferGeometry();
+const SEG=360, RAD=18, ribbonGeo=new T.BufferGeometry();
 const rPos=new Float32Array((SEG+1)*RAD*3), rNor=new Float32Array((SEG+1)*RAD*3);
 { const idx=[];
   for(let i=0;i<SEG;i++) for(let j=0;j<RAD;j++){
@@ -204,15 +206,15 @@ function updateRibbon(t){
 }
 
 function glintTexture(tint){
-  const c=document.createElement('canvas'); c.width=c.height=128; const g=c.getContext('2d');
+  const c=document.createElement('canvas'); c.width=c.height=256; const g=c.getContext('2d');
   g.globalCompositeOperation='lighter';
-  const blob=(sx,sy,r,col)=>{ g.save(); g.translate(64,64); g.scale(sx,sy);
+  const blob=(sx,sy,r,col)=>{ g.save(); g.translate(128,128); g.scale(sx,sy);
     const gr=g.createRadialGradient(0,0,0,0,0,r); gr.addColorStop(0,col); gr.addColorStop(1,'rgba(0,0,0,0)');
     g.fillStyle=gr; g.fillRect(-r,-r,2*r,2*r); g.restore(); };
-  blob(1,1,13,'rgba(255,255,255,1)');
-  blob(1,1,40,tint);
-  blob(1,.025,63,'rgba(255,255,255,.95)');
-  blob(.025,1,45,'rgba(255,255,255,.85)');
+  blob(1,1,26,'rgba(255,255,255,1)');
+  blob(1,1,80,tint);
+  blob(1,.025,126,'rgba(255,255,255,.95)');
+  blob(.025,1,90,'rgba(255,255,255,.85)');
   const t=new T.CanvasTexture(c); t.colorSpace=T.SRGBColorSpace; return t;
 }
 const gWhite=glintTexture('rgba(210,210,210,.18)');
@@ -240,8 +242,7 @@ hud.add(wm);
 
 function setSize(side){
   renderer.setSize(side,side,false);
-  composer.setSize(side,side);
-  bloom.setSize(256,256);
+  composer.setSize(side,side); bloom.setSize(540,540);
   camera.aspect=1;
   const fit=3.4, tan=Math.tan(T.MathUtils.degToRad(camera.fov/2));
   camera.position.set(0,-.3,fit/tan); camera.lookAt(0,-.3,0);
@@ -251,7 +252,7 @@ function setSize(side){
   wm.scale.set(ww,hh,1); wm.position.set(side/2, side*.01+hh/2, 0);
 }
 function screenSize(){
-  const d=1, w=innerWidth||360, h=innerHeight||640;
+  const d=Math.min(devicePixelRatio||1,2), w=innerWidth||360, h=innerHeight||640;
   const barH=document.getElementById('bar').offsetHeight+24;
   const css=Math.max(120,Math.min(w,h-barH));
   view.style.width=view.style.height=css+'px';
@@ -377,7 +378,7 @@ bGif.onclick=async()=>{
   }catch(err){ fail(bGif,'GIF gagal',err); }
 };
 
-async function recordDeterministic60fps({targetBtn, prefix, duration, side, logoOnly}){
+async function recordVideo({targetBtn, prefix, duration, side, logoOnly}){
   if(!window.MediaRecorder||!view.captureStream){ targetBtn.textContent='Browser tidak mendukung'; return; }
   lock();
   let aborted = false;
@@ -390,11 +391,10 @@ async function recordDeterministic60fps({targetBtn, prefix, duration, side, logo
       .find(m=>MediaRecorder.isTypeSupported(m));
 
     draw(0, duration);
-    const stream = view.captureStream(0);
-    const track = stream.getVideoTracks()[0];
+    const stream = view.captureStream(VIDEO_FPS);
     const rec = new MediaRecorder(stream, {
       mimeType: type,
-      videoBitsPerSecond: 12e6
+      videoBitsPerSecond: 20e6
     });
 
     const chunks = [];
@@ -414,30 +414,20 @@ async function recordDeterministic60fps({targetBtn, prefix, duration, side, logo
       rec.onerror = err => reject(err);
     });
 
-    rec.start();
+    rec.start(1000);
 
-    const totalFrames = Math.round(duration * VIDEO_FPS);
-    const frameIntervalMs = 1000 / VIDEO_FPS;
-    let nextTick = performance.now();
-
-    for(let f = 0; f < totalFrames; f++){
-      if(aborted) break;
-      const t = (f / VIDEO_FPS) % duration;
-      draw(t, duration);
-      if(track && typeof track.requestFrame === 'function'){
-        track.requestFrame();
-      }
-      if(f % 10 === 0){
-        targetBtn.textContent = `60fps ${Math.min(duration, Math.ceil((f+1)/VIDEO_FPS))}/${duration}s`;
-      }
-      nextTick += frameIntervalMs;
-      const wait = nextTick - performance.now();
-      if(wait > 1){
-        await new Promise(r=>setTimeout(r, Math.min(wait, 16)));
-      } else {
-        await new Promise(r=>setTimeout(r, 0));
-      }
-    }
+    const start = performance.now();
+    await new Promise(resolve=>{
+      const step = ()=>{
+        if(aborted){ resolve(); return; }
+        const t = (performance.now() - start) / 1000;
+        draw(Math.min(t, duration - .001), duration);
+        targetBtn.textContent = `60fps ${Math.min(duration, Math.ceil(t))}/${duration}s`;
+        if(t < duration) requestAnimationFrame(step);
+        else resolve();
+      };
+      requestAnimationFrame(step);
+    });
 
     if(rec.state !== 'inactive') rec.stop();
     const blob = await donePromise;
@@ -449,7 +439,7 @@ async function recordDeterministic60fps({targetBtn, prefix, duration, side, logo
   }
 }
 
-bLiveDl.onclick = ()=>recordDeterministic60fps({
+bLiveDl.onclick = ()=>recordVideo({
   targetBtn: bLiveDl,
   prefix: 'shaw-live-tiktok-logo-only',
   duration: LOOP,
@@ -457,7 +447,7 @@ bLiveDl.onclick = ()=>recordDeterministic60fps({
   logoOnly: true
 });
 
-bVid.onclick = ()=>recordDeterministic60fps({
+bVid.onclick = ()=>recordVideo({
   targetBtn: bVid,
   prefix: 'shaw-chrome-10s',
   duration: VIDEO_LEN,

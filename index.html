@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SHAW — Liquid Chrome Loop (Live TikTok 60fps)</title>
+<title>SHAW — Liquid Chrome (GIF Loop & Video 10s)</title>
 <style>
 html,body{margin:0;height:100%;background:#000;overflow:hidden}
 canvas#view{position:fixed;left:50%;top:0;transform:translateX(-50%);display:block;touch-action:none}
@@ -11,8 +11,6 @@ canvas#view{position:fixed;left:50%;top:0;transform:translateX(-50%);display:blo
 button{font:600 12px/1 system-ui,sans-serif;letter-spacing:.03em;color:#eee;background:rgba(20,20,22,.85);border:1px solid #666;border-radius:999px;padding:10px 14px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 button:hover:not(:disabled){border-color:#fff;background:#222}
 button:disabled{opacity:.55;cursor:default}
-button#bLiveDl{border-color:#ff2c55;color:#fff}
-button#bLiveDl:hover:not(:disabled){background:rgba(255,44,85,.25)}
 #pv{position:fixed;inset:0;background:rgba(0,0,0,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:2}
 #pv[hidden]{display:none}
 #pvBox img,#pvBox video{display:block;width:min(92vw,calc(100vh - 110px));aspect-ratio:1;background:#000;border:1px solid #333;border-radius:12px}
@@ -22,7 +20,6 @@ button#bLiveDl:hover:not(:disabled){background:rgba(255,44,85,.25)}
 <body>
 <canvas id="view"></canvas>
 <div id="bar">
-  <button id="bLiveDl" disabled>Download Live TikTok (1080p 60fps)</button>
   <button id="bVid" disabled>Export Video 10s (1080p 60fps)</button>
   <button id="bGif" disabled>Export GIF Loop</button>
   <button id="bSee" disabled>Lihat Hasil</button>
@@ -56,8 +53,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-const APP_VER='20261217-1';
-const WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js?v='+encodeURIComponent(APP_VER);
+
+const APP_VER = '20261217-1';
+const WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js?v=' + encodeURIComponent(APP_VER);
 
 const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.6;
 const GIF_SIDE = 480, GIF_DELAY = 20, VIDEO_FPS = 60;
@@ -444,7 +442,7 @@ addEventListener('resize',()=>{ if(!busy) screenSize(); });
 addEventListener('pointermove',e=>{ tilt.ty=(e.clientX/innerWidth-.5)*.35; tilt.tx=(e.clientY/innerHeight-.5)*.22; });
 addEventListener('pointerleave',()=>{ tilt.tx=tilt.ty=0; });
 
-const bGif=document.getElementById('bGif'), bVid=document.getElementById('bVid'), bLiveDl=document.getElementById('bLiveDl');
+const bGif=document.getElementById('bGif'), bVid=document.getElementById('bVid');
 const bDl=document.getElementById('bDl'), bWm=document.getElementById('bWm');
 let last=null;
 
@@ -466,17 +464,17 @@ document.getElementById('pvX').onclick=closePreview;
 document.getElementById('pvDl').onclick=()=>bDl.onclick();
 addEventListener('keydown',e=>{ if(e.key==='Escape') closePreview(); });
 function finish(blob,name){ last={blob,name}; save(blob,name); setTimeout(openPreview); }
-function lock(){ busy=true; bGif.disabled=bVid.disabled=bLiveDl.disabled=bWm.disabled=bDl.disabled=bSee.disabled=true; tilt.x=tilt.y=tilt.tx=tilt.ty=0; }
+function lock(){ busy=true; bGif.disabled=bVid.disabled=bWm.disabled=bDl.disabled=bSee.disabled=true; tilt.x=tilt.y=tilt.tx=tilt.ty=0; }
 function unlock(){
   busy=false;
   chain.visible=true;
   uFloorRefl.value=1.0;
   uShowcaseFx.value=0.0;
   uFlash.value=0.0;
-  bGif.disabled=bVid.disabled=bLiveDl.disabled=bWm.disabled=false;
+  bGif.disabled=bVid.disabled=bWm.disabled=false;
   bDl.disabled=bSee.disabled=!last;
   if(last) bDl.textContent='Download '+(last.name.endsWith('.gif')?'GIF':'Video');
-  bGif.textContent='Export GIF Loop'; bVid.textContent='Export Video 10s (1080p 60fps)'; bLiveDl.textContent='Download Live TikTok (1080p 60fps)';
+  bGif.textContent='Export GIF Loop'; bVid.textContent='Export Video 10s (1080p 60fps)';
   screenSize(); t0=performance.now();
 }
 function save(blob,name){
@@ -510,17 +508,14 @@ bGif.onclick=async()=>{
   }catch(err){ fail(bGif,'GIF gagal',err); }
 };
 
-async function recordVideo({targetBtn, prefix, duration, mode}){
-  if(!window.MediaRecorder||!view.captureStream){ targetBtn.textContent='Browser tidak mendukung'; return; }
+bVid.onclick=async()=>{
+  if(!window.MediaRecorder||!view.captureStream){ bVid.textContent='Browser tidak mendukung'; return; }
   lock();
   let aborted = false;
   try{
-    const isLiveTikTok = (mode === 'live-tiktok');
-    const isShowcase = (mode === 'showcase-10s');
-
-    chain.visible = !isLiveTikTok;
-    uFloorRefl.value = isLiveTikTok ? 0.0 : 1.0;
-    uShowcaseFx.value = isShowcase ? 1.0 : 0.0;
+    chain.visible = true;
+    uFloorRefl.value = 1.0;
+    uShowcaseFx.value = 1.0;
     uFlash.value = 0.0;
 
     setSize(EXPORT_SIDE);
@@ -528,8 +523,8 @@ async function recordVideo({targetBtn, prefix, duration, mode}){
     const type=['video/mp4;codecs=avc1.64002A','video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
       .find(m=>MediaRecorder.isTypeSupported(m));
 
-    const motionOpts = { loop: isLiveTikTok, showcase: isShowcase };
-    draw(0, duration, motionOpts);
+    const motionOpts = { loop: false, showcase: true };
+    draw(0, VIDEO_LEN, motionOpts);
     const stream = view.captureStream(VIDEO_FPS);
     const rec = new MediaRecorder(stream, {
       mimeType: type,
@@ -560,9 +555,9 @@ async function recordVideo({targetBtn, prefix, duration, mode}){
       const step = ()=>{
         if(aborted){ resolve(); return; }
         const t = (performance.now() - start) / 1000;
-        draw(Math.min(t, duration - .001), duration, motionOpts);
-        targetBtn.textContent = `1080p 60fps ${Math.min(duration, Math.ceil(t))}/${duration}s`;
-        if(t < duration) requestAnimationFrame(step);
+        draw(Math.min(t, VIDEO_LEN - .001), VIDEO_LEN, motionOpts);
+        bVid.textContent = `1080p 60fps ${Math.min(VIDEO_LEN, Math.ceil(t))}/${VIDEO_LEN}s`;
+        if(t < VIDEO_LEN) requestAnimationFrame(step);
         else resolve();
       };
       requestAnimationFrame(step);
@@ -571,30 +566,16 @@ async function recordVideo({targetBtn, prefix, duration, mode}){
     if(rec.state !== 'inactive') rec.stop();
     const blob = await donePromise;
     const ext = (rec.mimeType||'').includes('mp4') ? 'mp4' : 'webm';
-    finish(blob, `${prefix}-1080p-60fps.${ext}`);
+    finish(blob, `shaw-showcase-10s-1080p-60fps.${ext}`);
     unlock();
   }catch(err){
-    fail(targetBtn, aborted ? 'Batal: tab disembunyikan' : 'Rekam gagal', err);
+    fail(bVid, aborted ? 'Batal: tab disembunyikan' : 'Rekam gagal', err);
   }
-}
-
-bLiveDl.onclick = ()=>recordVideo({
-  targetBtn: bLiveDl,
-  prefix: 'shaw-live-tiktok-loop',
-  duration: LOOP,
-  mode: 'live-tiktok'
-});
-
-bVid.onclick = ()=>recordVideo({
-  targetBtn: bVid,
-  prefix: 'shaw-showcase-10s',
-  duration: VIDEO_LEN,
-  mode: 'showcase-10s'
-});
+};
 
 screenSize();
 window.__shaw={draw,LOOP,chain,emblem,root,camera};
-bGif.disabled=bVid.disabled=bLiveDl.disabled=false;
+bGif.disabled=bVid.disabled=false;
 requestAnimationFrame(frame);
 </script>
 </body>

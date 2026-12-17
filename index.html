@@ -19,7 +19,7 @@ button:disabled{opacity:.55;cursor:default}
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="bar"><button id="bGif" disabled>Export GIF</button><button id="bVid" disabled>Export Video 10 Detik</button><button id="bSee" disabled>Lihat Hasil</button><button id="bDl" disabled>Download</button><button id="bWm" aria-pressed="true">WM: ON</button></div>
+<div id="bar"><button id="bPita" aria-pressed="true">Pita: ON</button><button id="bGif" disabled>Export GIF</button><button id="bVid" disabled>Export Video 10 Detik</button><button id="bSee" disabled>Lihat Hasil</button><button id="bDl" disabled>Download</button><button id="bWm" aria-pressed="true">WM: ON</button></div>
 <div id="pv" hidden><div id="pvBox"></div><div id="pvBtn"><button id="pvDl">Download</button><button id="pvX">Tutup</button></div></div>
 
 <!-- Butuh 2 file dalam satu folder: index.html (file ini) dan model.js (data model SHAW) -->
@@ -305,7 +305,7 @@ function update(t,len){
   const facing=Math.abs(Math.cos(emblem.rotation.y));
   root.updateMatrixWorld(true);
   tmp.copy(headPos); chain.localToWorld(tmp);
-  placeGlint(headGlint,tmp,(.75+.25*Math.sin(t*9))*vis,1.35*sRing);
+  placeGlint(headGlint,tmp,chain.visible?(.75+.25*Math.sin(t*9))*vis:0,1.35*sRing);
   blinks.forEach(b=>{                                       // kedip cepat bergantian
     const c=(t*.62+b.i*.381)%1;
     const k=Math.pow(Math.sin(Math.PI*clamp(c/.28)),2)*vis*facing*facing;
@@ -342,6 +342,12 @@ addEventListener('pointermove',e=>{ tilt.ty=(e.clientX/innerWidth-.5)*.35; tilt.
 addEventListener('pointerleave',()=>{ tilt.tx=tilt.ty=0; });
 
 /* ---------- ekspor ---------- */
+// mode tanpa pita (buat live YouTube / TikTok)
+const bPita=document.getElementById('bPita'), bar=document.getElementById('bar');
+function setPita(on){ chain.visible=on; bPita.textContent='Pita: '+(on?'ON':'OFF'); bPita.setAttribute('aria-pressed',on); }
+bPita.onclick=()=>setPita(!chain.visible);
+// klik / ketuk 2x layar = sembunyikan atau munculkan tombol
+view.addEventListener('dblclick',()=>{ if(busy) return; bar.style.display=bar.style.display==='none'?'':'none'; screenSize(); });
 const bGif=document.getElementById('bGif'), bVid=document.getElementById('bVid');
 const bDl=document.getElementById('bDl'), bWm=document.getElementById('bWm');
 let last=null;                                  // hasil ekspor terakhir
@@ -363,8 +369,8 @@ document.getElementById('pvX').onclick=closePreview;
 document.getElementById('pvDl').onclick=()=>bDl.onclick();
 addEventListener('keydown',e=>{ if(e.key==='Escape') closePreview(); });
 function finish(blob,name){ last={blob,name}; save(blob,name); setTimeout(openPreview); }
-function lock(){ busy=true; bGif.disabled=bVid.disabled=bWm.disabled=bDl.disabled=bSee.disabled=true; tilt.x=tilt.y=tilt.tx=tilt.ty=0; }
-function unlock(){ busy=false; bGif.disabled=bVid.disabled=bWm.disabled=false; bDl.disabled=bSee.disabled=!last;
+function lock(){ busy=true; bPita.disabled=bGif.disabled=bVid.disabled=bWm.disabled=bDl.disabled=bSee.disabled=true; tilt.x=tilt.y=tilt.tx=tilt.ty=0; }
+function unlock(){ busy=false; bPita.disabled=false; bGif.disabled=bVid.disabled=bWm.disabled=false; bDl.disabled=bSee.disabled=!last;
   if(last) bDl.textContent='Download '+(last.name.endsWith('.gif')?'GIF':'Video');
   bGif.textContent='Export GIF'; bVid.textContent='Export Video 10 Detik'; screenSize(); t0=performance.now(); }
 function save(blob,name){
@@ -468,6 +474,9 @@ function recordScreen(){
   }catch(err){ fail(bVid,'Rekam gagal',err); }
 }
 
+{ const q=new URLSearchParams(location.search);      // link live: index.html?pita=off&live
+  if(q.get('pita')==='off') setPita(false);
+  if(q.has('live')) bar.style.display='none'; }
 screenSize();
 window.__shaw={draw,LOOP,chain,emblem,root,camera};
 bGif.disabled=bVid.disabled=false;

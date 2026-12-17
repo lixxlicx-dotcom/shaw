@@ -22,8 +22,8 @@ button#bLiveDl:hover:not(:disabled){background:rgba(255,44,85,.25)}
 <body>
 <canvas id="view"></canvas>
 <div id="bar">
-  <button id="bLiveDl" disabled>Download Live TikTok (60fps)</button>
-  <button id="bVid" disabled>Export Video 10s (60fps)</button>
+  <button id="bLiveDl" disabled>Download Live TikTok (1080p 60fps)</button>
+  <button id="bVid" disabled>Export Video 10s (1080p 60fps)</button>
   <button id="bGif" disabled>Export GIF Loop</button>
   <button id="bSee" disabled>Lihat Hasil</button>
   <button id="bDl" disabled>Download</button>
@@ -32,7 +32,15 @@ button#bLiveDl:hover:not(:disabled){background:rgba(255,44,85,.25)}
 <div id="pv" hidden><div id="pvBox"></div><div id="pvBtn"><button id="pvDl">Download</button><button id="pvX">Tutup</button></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.js"></script>
-<script src="model.js"></script>
+<script>
+(function(){
+  const v = '20261217-1';
+  const s = document.createElement('script');
+  s.src = 'model.js?v=' + encodeURIComponent(v);
+  s.async = false;
+  document.currentScript.after(s);
+})();
+</script>
 <script type="importmap">
 {"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
@@ -48,11 +56,12 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-const WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js';
+const APP_VER='20261217-1';
+const WORKER_URL='https://cdnjs.cloudflare.com/ajax/libs/gif.js/0.2.0/gif.worker.js?v='+encodeURIComponent(APP_VER);
 
 const LOOP = 14, VIDEO_LEN = 10, INTRO = 1.5, OUTRO = 1.6;
 const GIF_SIDE = 480, GIF_DELAY = 20, VIDEO_FPS = 60;
-const LIVE_SIDE = 1080, VID_SIDE = 1080;
+const EXPORT_SIDE = 1080;
 const EMBLEM_W = 3.0;
 
 const view = document.getElementById('view');
@@ -181,7 +190,13 @@ liquid(brushed, .04, 4.6, true);
 const root = new T.Group(); scene.add(root);
 const emblem = new T.Group(); root.add(emblem);
 const model = new T.Group(); emblem.add(model);
-(function buildEmblem(){
+async function buildEmblem(){
+  if(!window.SHAW_MODEL){
+    await new Promise(resolve=>{
+      const iv = setInterval(()=>{ if(window.SHAW_MODEL){ clearInterval(iv); resolve(); } }, 15);
+      setTimeout(()=>{ clearInterval(iv); resolve(); }, 4000);
+    });
+  }
   const data = window.SHAW_MODEL;
   const bytes = s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
   const k = EMBLEM_W/1.1873;
@@ -197,7 +212,8 @@ const model = new T.Group(); emblem.add(model);
     g.setIndex(new T.BufferAttribute(d.w?new Uint32Array(bytes(d.i)):new Uint16Array(bytes(d.i)),1));
     model.add(new T.Mesh(g,mat));
   });
-})();
+}
+await buildEmblem();
 
 const chain=new T.Group(); root.add(chain);
 const SEG=360, RAD=18, ribbonGeo=new T.BufferGeometry();
@@ -460,7 +476,7 @@ function unlock(){
   bGif.disabled=bVid.disabled=bLiveDl.disabled=bWm.disabled=false;
   bDl.disabled=bSee.disabled=!last;
   if(last) bDl.textContent='Download '+(last.name.endsWith('.gif')?'GIF':'Video');
-  bGif.textContent='Export GIF Loop'; bVid.textContent='Export Video 10s (60fps)'; bLiveDl.textContent='Download Live TikTok (60fps)';
+  bGif.textContent='Export GIF Loop'; bVid.textContent='Export Video 10s (1080p 60fps)'; bLiveDl.textContent='Download Live TikTok (1080p 60fps)';
   screenSize(); t0=performance.now();
 }
 function save(blob,name){
@@ -494,7 +510,7 @@ bGif.onclick=async()=>{
   }catch(err){ fail(bGif,'GIF gagal',err); }
 };
 
-async function recordVideo({targetBtn, prefix, duration, side, mode}){
+async function recordVideo({targetBtn, prefix, duration, mode}){
   if(!window.MediaRecorder||!view.captureStream){ targetBtn.textContent='Browser tidak mendukung'; return; }
   lock();
   let aborted = false;
@@ -507,7 +523,7 @@ async function recordVideo({targetBtn, prefix, duration, side, mode}){
     uShowcaseFx.value = isShowcase ? 1.0 : 0.0;
     uFlash.value = 0.0;
 
-    setSize(side);
+    setSize(EXPORT_SIDE);
 
     const type=['video/mp4;codecs=avc1.64002A','video/mp4;codecs=avc1.640028','video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm']
       .find(m=>MediaRecorder.isTypeSupported(m));
@@ -545,7 +561,7 @@ async function recordVideo({targetBtn, prefix, duration, side, mode}){
         if(aborted){ resolve(); return; }
         const t = (performance.now() - start) / 1000;
         draw(Math.min(t, duration - .001), duration, motionOpts);
-        targetBtn.textContent = `60fps ${Math.min(duration, Math.ceil(t))}/${duration}s`;
+        targetBtn.textContent = `1080p 60fps ${Math.min(duration, Math.ceil(t))}/${duration}s`;
         if(t < duration) requestAnimationFrame(step);
         else resolve();
       };
@@ -555,7 +571,7 @@ async function recordVideo({targetBtn, prefix, duration, side, mode}){
     if(rec.state !== 'inactive') rec.stop();
     const blob = await donePromise;
     const ext = (rec.mimeType||'').includes('mp4') ? 'mp4' : 'webm';
-    finish(blob, `${prefix}-60fps.${ext}`);
+    finish(blob, `${prefix}-1080p-60fps.${ext}`);
     unlock();
   }catch(err){
     fail(targetBtn, aborted ? 'Batal: tab disembunyikan' : 'Rekam gagal', err);
@@ -566,7 +582,6 @@ bLiveDl.onclick = ()=>recordVideo({
   targetBtn: bLiveDl,
   prefix: 'shaw-live-tiktok-loop',
   duration: LOOP,
-  side: LIVE_SIDE,
   mode: 'live-tiktok'
 });
 
@@ -574,7 +589,6 @@ bVid.onclick = ()=>recordVideo({
   targetBtn: bVid,
   prefix: 'shaw-showcase-10s',
   duration: VIDEO_LEN,
-  side: VID_SIDE,
   mode: 'showcase-10s'
 });
 

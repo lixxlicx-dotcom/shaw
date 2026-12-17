@@ -154,7 +154,22 @@ const rPos=new Float32Array((SEG+1)*RAD*3), rNor=new Float32Array((SEG+1)*RAD*3)
   ribbonGeo.setAttribute('position',new T.BufferAttribute(rPos,3));
   ribbonGeo.setAttribute('normal',new T.BufferAttribute(rNor,3));
 }
-const ribbonMat=liquid(new T.MeshStandardMaterial({color:0xffffff,metalness:1,roughness:.07,envMapIntensity:2.6}), .2, 3.4, true);
+const ribbonMat=liquid(new T.MeshStandardMaterial({color:0xffffff,metalness:1,roughness:.07,envMapIntensity:1.8}), .2, 3.4, true);
+// cahaya berjalan dari ekor ke kepala pita
+{ const aU=new Float32Array((SEG+1)*RAD); for(let i=0;i<=SEG;i++) aU.fill(i/SEG,i*RAD,(i+1)*RAD);
+  ribbonGeo.setAttribute('aU',new T.BufferAttribute(aU,1));
+  const base=ribbonMat.onBeforeCompile;
+  ribbonMat.onBeforeCompile=sh=>{ base(sh);
+    sh.vertexShader='attribute float aU;\nvarying float vU;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvU = aU;');
+    sh.fragmentShader='varying float vU;\n'+sh.fragmentShader.replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+      { float run=0.0;
+        for(int k=0;k<2;k++){ float d=fract(uTime*0.75+float(k)*0.5)*1.3-0.15-vU;      // dua kilatan bergantian
+          run+=exp(-pow(d/(d>0.0?0.065:0.02),2.0)); }                                   // ekor cahaya lebih panjang
+        totalEmissiveRadiance+=vec3(1.7*run); }`);
+  };
+  ribbonMat.customProgramCacheKey=()=>'ribbon-run';
+}
+const headPos=new T.Vector3();
 const ribbon=new T.Mesh(ribbonGeo,ribbonMat); ribbon.frustumCulled=false; chain.add(ribbon);
 const ARC=Math.PI*1.75, ORBIT=1.98;                        // panjang pita & radius orbit (logo berjari-jari 1.53)
 const cP=new T.Vector3(), cW=new T.Vector3(), cN=new T.Vector3(), cT=new T.Vector3(), rad=new T.Vector3(), w0=new T.Vector3(), n0=new T.Vector3(), fa=new T.Vector3(), fb=new T.Vector3();
@@ -184,6 +199,7 @@ function updateRibbon(t){
       rNor[k]=x/l; rNor[k+1]=y/l; rNor[k+2]=z/l;
     }
   }
+  flowPoint(t*2.1+.93*ARC,t,headPos);                        // posisi kilau di kepala pita
   ribbonGeo.attributes.position.needsUpdate=ribbonGeo.attributes.normal.needsUpdate=true;
 }
 
@@ -216,24 +232,13 @@ function placeGlint(sprite,worldPoint,strength,size){
   sprite.material.opacity=strength;
 }
 
-/* ---------- sparkle Y2K ---------- */
-const sparkTex=(()=>{ const c=document.createElement('canvas'); c.width=c.height=128; const g=c.getContext('2d');
-  g.translate(64,64); g.fillStyle='#fff'; g.beginPath(); g.moveTo(0,-62);
-  g.quadraticCurveTo(4,-4,62,0); g.quadraticCurveTo(4,4,0,62); g.quadraticCurveTo(-4,4,-62,0); g.quadraticCurveTo(-4,-4,0,-62); g.fill();
-  const gr=g.createRadialGradient(0,0,0,0,0,30); gr.addColorStop(0,'rgba(255,255,255,.8)'); gr.addColorStop(1,'rgba(255,255,255,0)');
-  g.fillStyle=gr; g.fillRect(-30,-30,60,60);
-  const t=new T.CanvasTexture(c); t.colorSpace=T.SRGBColorSpace; return t; })();
 const hash=n=>{ const x=Math.sin(n*127.1+311.7)*43758.5453; return x-Math.floor(x); };   // acak tapi tetap (loop sama)
-const sparks=Array.from({length:28},(_,i)=>{
-  const m=new T.Sprite(new T.SpriteMaterial({map:sparkTex,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));
-  const a=i*2.39996, rad=1.7+1.25*hash(i);
-  m.position.set(Math.cos(a)*rad, Math.sin(a)*rad*.72, (hash(i+40)-.5)*1.6);
-  root.add(m); return m;
-});
-
 /* ---------- kilau berkedip di logo ---------- */
 const blinks=[[-1.22,.62],[.55,1.0],[1.36,-.4],[-.62,-.98],[-.72,.5],[.12,-.42],[.86,.46]]
   .map(([x,y],i)=>({s:makeGlint(gWhite),x,y,i}));
+
+/* ---------- kilau di ujung pita ---------- */
+const headGlint=makeGlint(gWhite);
 
 /* ---------- watermark (dirender di canvas, ikut ke GIF & video) ---------- */
 const hud=new T.Scene(), hudCam=new T.OrthographicCamera(0,1,1,0,-1,1);
@@ -298,17 +303,14 @@ function update(t,len){
 
   const vis=clamp(sLogo*1.2-.2);
   const facing=Math.abs(Math.cos(emblem.rotation.y));
+  root.updateMatrixWorld(true);
+  tmp.copy(headPos); chain.localToWorld(tmp);
+  placeGlint(headGlint,tmp,(.75+.25*Math.sin(t*9))*vis,1.35*sRing);
   blinks.forEach(b=>{                                       // kedip cepat bergantian
     const c=(t*.62+b.i*.381)%1;
     const k=Math.pow(Math.sin(Math.PI*clamp(c/.28)),2)*vis*facing*facing;
     tmp.set(b.x,b.y,Math.cos(emblem.rotation.y)<0?-.29:.29); emblem.localToWorld(tmp);
     placeGlint(b.s,tmp,k,(1.0+.8*hash(b.i+5))*sRing);
-  });
-  sparks.forEach((m,i)=>{                                   // berkelip bergantian
-    const c=(t*(.45+.4*hash(i+7))+hash(i+19))%1;
-    const k=Math.pow(Math.sin(Math.PI*clamp(c/.45)),2)*vis;
-    m.material.opacity=k; m.material.rotation=(hash(i+3)-.5)*.5+c*.6;
-    m.scale.setScalar(Math.max(1e-4,(.1+.15*hash(i+11))*(.4+.6*k)));
   });
   rimGlints.forEach(g=>{
     const c=(t/3.6+g.ph)%1;                                 // sapuan berkala
